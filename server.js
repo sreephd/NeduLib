@@ -1,0 +1,77 @@
+'use strict';
+const express = require('express');
+const helmet = require('helmet');
+const cors = require('cors');
+const morgan = require('morgan');
+const cookieParser = require('cookie-parser');
+const path = require('path');
+
+const config = require('./src/config');
+const { connectDb } = require('./src/db');
+const { attachUser } = require('./src/middleware/auth');
+const { apiLimiter } = require('./src/middleware/rateLimit');
+const { notFoundHandler, errorHandler } = require('./src/middleware/errorHandler');
+
+const authRoutes = require('./src/routes/auth.routes');
+const usersRoutes = require('./src/routes/users.routes');
+const homesRoutes = require('./src/routes/homes.routes');
+const categoriesRoutes = require('./src/routes/categories.routes');
+const itemsRoutes = require('./src/routes/items.routes');
+const copiesRoutes = require('./src/routes/copies.routes');
+const loansRoutes = require('./src/routes/loans.routes');
+const { finesRouter, paymentsRouter } = require('./src/routes/fines.routes');
+const reportsRoutes = require('./src/routes/reports.routes');
+const miscRoutes = require('./src/routes/misc.routes');
+
+function createApp() {
+  const app = express();
+  app.disable('x-powered-by');
+
+  app.use(helmet({
+    contentSecurityPolicy: false, // the SPA loads a couple of CDN scripts (QR/chart libs); see public/index.html
+  }));
+  app.use(cors({ origin: true, credentials: true }));
+  app.use(express.json({ limit: '1mb' }));
+  app.use(cookieParser());
+  if (config.env !== 'test') app.use(morgan(config.env === 'production' ? 'tiny' : 'dev'));
+  app.use(attachUser);
+  app.use('/api', apiLimiter);
+
+  app.use('/api/auth', authRoutes);
+  app.use('/api/users', usersRoutes);
+  app.use('/api/homes', homesRoutes);
+  app.use('/api/categories', categoriesRoutes);
+  app.use('/api/items', itemsRoutes);
+  app.use('/api/copies', copiesRoutes);
+  app.use('/api/loans', loansRoutes);
+  app.use('/api/fines', finesRouter);
+  app.use('/api/payments', paymentsRouter);
+  app.use('/api/reports', reportsRoutes);
+  app.use('/api', miscRoutes);
+
+  app.get('/api/health', (_req, res) => res.json({ ok: true, time: new Date().toISOString() }));
+  app.use('/api', notFoundHandler);
+
+  // Serve the frontend (one combined deployment — see SETUP.md).
+  const publicDir = path.join(__dirname, 'public');
+  app.use(express.static(publicDir, { maxAge: config.env === 'production' ? '1h' : 0 }));
+  app.get('*', (req, res, next) => {
+    if (req.path.startsWith('/api')) return next();
+    res.sendFile(path.join(publicDir, 'index.html'));
+  });
+
+  app.use(errorHandler);
+  return app;
+}
+
+async function main() {
+  await connectDb();
+  const app = createApp();
+  app.listen(config.port, () => console.log(`[nedulib] listening on port ${config.port} (${config.env})`));
+}
+
+if (require.main === module) {
+  main().catch((err) => { console.error('[nedulib] fatal startup error:', err); process.exit(1); });
+}
+
+module.exports = { createApp };

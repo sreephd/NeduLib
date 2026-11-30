@@ -1,0 +1,120 @@
+'use strict';
+const router = require('express').Router();
+const Notification = require('../models/Notification');
+const AuditLog = require('../models/AuditLog');
+const ContactMessage = require('../models/ContactMessage');
+const User = require('../models/User');
+const Item = require('../models/Item');
+const Copy = require('../models/Copy');
+const Loan = require('../models/Loan');
+const Fine = require('../models/Fine');
+const Home = require('../models/Home');
+const Category = require('../models/Category');
+const { getPolicy, Policy } = require('../models/Policy');
+const { requireAuth, requireAdmin } = require('../middleware/auth');
+const { todayLocal } = require('../lib/time');
+const { logAudit } = require('../lib/audit');
+const { Errors } = require('../lib/errors');
+const validator = require('validator');
+
+// ---- notifications ----
+router.get('/notifications/mine', requireAuth, async (req, res, next) => {
+  try { res.json({ notifications: await Notification.find({ userId: req.user._id }).sort({ createdAt: -1 }).limit(100).lean() }); } catch (err) { next(err); }
+});
+router.patch('/notifications/:id/read', requireAuth, async (req, res, next) => {
+  try {
+    await Notification.updateOne({ _id: req.params.id, userId: req.user._id }, { $set: { read: true } });
+    res.json({ ok: true });
+  } catch (err) { next(err); }
+});
+
+// ---- audit logs (read-only for all admins) ----
+router.get('/audit', requireAuth, requireAdmin, async (req, res, next) => {
+  try {
+    const page = Number(req.query.page) || 1;
+    const pageSize = Math.min(100, Number(req.query.pageSize) || 50);
+    const logs = await AuditLog.find().sort({ createdAt: -1 }).skip((page - 1) * pageSize).limit(pageSize).lean();
+    const total = await AuditLog.countDocuments();
+    res.json({ logs, total, page, pageSize });
+  } catch (err) { next(err); }
+});
+
+// ---- library policy ----
+router.get('/policy', async (_req, res, next) => {
+  try { res.json({ policy: await getPolicy() }); } catch (err) { next(err); }
+});
+router.patch('/policy', requireAuth, requireAdmin, async (req, res, next) => {
+  try {
+    const before = await getPolicy();
+    const oldValue = before.toObject();
+    Object.assign(before, req.body || {});
+    await before.save();
+    await logAudit({ actor: req.user, action: 'policy.updated', entityType: 'policy', entityId: 'library', oldValue, newValue: req.body });
+    res.json({ policy: before });
+  } catch (err) { next(err); }
+});
+
+// ---- contact / support ----
+router.post('/contact', async (req, res, next) => {
+  try {
+    const { name, email, message } = req.body || {};
+    if (!name || !email || !message) throw Errors.badRequest('Please fill in your name, email, and message.');
+    if (!validator.isEmail(email)) throw Errors.badRequest('Please enter a valid email address.');
+    await ContactMessage.create({ name, email, message });
+    res.status(201).json({ ok: true });
+  } catch (err) { next(err); }
+});
+router.get('/contact', requireAuth, requireAdmin, async (_req, res, next) => {
+  try { res.json({ messages: await ContactMessage.find().sort({ createdAt: -1 }).limit(200).lean() }); } catch (err) { next(err); }
+});
+
+// ---- admin dashboard stats ----
+router.get('/stats', requireAuth, requireAdmin, async (_req, res, next) => {
+  try {
+    const today = todayLocal();
+    const [totalItems, totalCopies, available, issued, overdue, activeUsers, pendingUsers] = await Promise.all([
+      Item.countDocuments({ isActive: true }),
+      Copy.countDocuments(),
+      Copy.countDocuments({ status: 'available' }),
+      Copy.countDocuments({ status: 'issued' }),
+      Loan.countDocuments({ status: 'active', dueDate: { $lt: today } }),
+      User.countDocuments({ status: 'active' }),
+      User.countDocuments({ status: 'pending' }),
+    ]);
+    const outstandingFinesAgg = await Fine.aggregate([{ $match: { status: 'unpaid' } }, { $group: { _id: null, total: { $sum: '$amount' }, count: { $sum: 1 } } }]);
+    const outstandingFines = outstandingFinesAgg[0] || { total: 0, count: 0 };
+
+    const homes = await Home.find().lean();
+    const copiesByHome = await Copy.aggregate([{ $group: { _id: '$homeId', count: { $sum: 1 } } }]);
+    const homeMap = Object.fromEntries(homes.map((h) => [String(h._id), h.name]));
+    const itemsByHome = copiesByHome.map((r) => ({ home: homeMap[String(r._id)] || 'Unknown', count: r.count }));
+
+    const categories = await Category.find().lean();
+    const itemsByCategoryAgg = await Item.aggregate([{ $match: { isActive: true } }, { $group: { _id: '$categoryId', count: { $sum: 1 } } }]);
+    const catMap = Object.fromEntries(categories.map((c) => [String(c._id), c.name]));
+    const itemsByCategory = itemsByCategoryAgg.map((r) => ({ category: catMap[String(r._id)] || 'Uncategorized', count: r.count }));
+
+    const recentIssues = await Loan.find().sort({ createdAt: -1 }).limit(8).populate('itemId', 'title').populate('userId', 'fullName').lean();
+    const recentReturns = await Loan.find({ status: 'returned' }).sort({ returnedAt: -1 }).limit(8).populate('itemId', 'title').populate('userId', 'fullName').lean();
+
+    // 6-month monthly issues/returns trend
+    const monthly = [];
+    for (let i = 5; i >= 0; i--) {
+      const d = new Date(); d.setMonth(d.getMonth() - i);
+      const ym = d.toISOString().slice(0, 7);
+      const [iCount, rCount] = await Promise.all([
+        Loan.countDocuments({ issuedDate: { $regex: `^${ym}` } }),
+        Loan.countDocuments({ status: 'returned', returnedDate: { $regex: `^${ym}` } }),
+      ]);
+      monthly.push({ month: ym, issues: iCount, returns: rCount });
+    }
+
+    res.json({
+      totalItems, totalCopies, available, issued, overdue, activeUsers, pendingUsers,
+      outstandingFinesTotal: outstandingFines.total, outstandingFinesCount: outstandingFines.count,
+      itemsByHome, itemsByCategory, recentIssues, recentReturns, monthly,
+    });
+  } catch (err) { next(err); }
+});
+
+module.exports = router;

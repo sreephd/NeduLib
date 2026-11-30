@@ -1,0 +1,150 @@
+'use strict';
+/** Frontend smoke test — loads the real static app.js/styles.css through a real Express server
+ *  (no MongoDB required: all /api/* calls are intercepted and answered with canned fixture data),
+ *  then drives the hash router through every major view and fails on any console error or
+ *  uncaught page exception. This is the closest thing to an end-to-end check available in a sandbox
+ *  with no outbound access to download/run a real MongoDB instance. */
+const path = require('path');
+const http = require('http');
+const { chromium } = require('playwright');
+const { createApp } = require('../server');
+
+const HOME_ID = '64b000000000000000000001';
+const CAT_ID = '64b000000000000000000002';
+const ITEM_ID = '64b000000000000000000003';
+const USER_ID = '64b000000000000000000004';
+const LOAN_ID = '64b000000000000000000005';
+const FINE_ID = '64b000000000000000000006';
+const PAYMENT_ID = '64b000000000000000000007';
+
+const HOME = { _id: HOME_ID, shortCode: 'KPM', name: 'Koppam Nedumpally', address: 'Koppam, Palakkad', contact: '', description: 'Test home', isActive: true };
+const CATEGORY = { _id: CAT_ID, name: 'Fiction', isActive: true };
+const POLICY = { loanDays: 30, maxActiveLoans: 3, finePerDay: 5, renewalDays: 5, libraryName: 'NeduLib', rulesText: 'Borrow responsibly.' };
+const ITEM = { _id: ITEM_ID, itemType: 'book', title: 'Introduction to Algorithms', author: 'Cormen', isActive: true, copyCount: 2, availableCount: 1 };
+const COPY = { _id: 'KPM00001', itemId: ITEM_ID, homeId: HOME_ID, status: 'available', condition: 'Good' };
+const MEMBER_USER = { id: USER_ID, _id: USER_ID, fullName: 'Test Member', mobile: '+919876543210', email: 't@example.com', role: 'user', status: 'active', libraryUserNumber: 'NEDU_0001', activeLoanCount: 1, homeId: HOME_ID };
+const ADMIN_USER = { id: USER_ID, _id: USER_ID, fullName: 'Admin Person', mobile: '+919876500000', email: 'admin@example.com', role: 'admin', status: 'active', libraryUserNumber: 'NEDU_0002', activeLoanCount: 0 };
+const LOAN = { _id: LOAN_ID, copyId: 'KPM00001', itemId: { _id: ITEM_ID, title: ITEM.title, itemType: 'book' }, userId: { _id: USER_ID, fullName: 'Test Member', libraryUserNumber: 'NEDU_0001', mobile: '+919876543210' }, status: 'active', issuedDate: '2026-11-01', dueDate: '2026-12-01', renewalCount: 0 };
+const FINE = { _id: FINE_ID, userId: { _id: USER_ID, fullName: 'Test Member', libraryUserNumber: 'NEDU_0001' }, daysOverdue: 3, ratePerDay: 5, amount: 15, status: 'unpaid', createdAt: new Date().toISOString() };
+const PAYMENT = { _id: PAYMENT_ID, userId: { _id: USER_ID, fullName: 'Test Member' }, amount: 15, method: 'upi', status: 'awaiting_confirmation', reference: 'UTR123' };
+
+/** Minimal fixture router: matches method+path(prefix) and returns JSON. */
+function fixtureFor(method, url) {
+  const u = new URL(url);
+  const p = u.pathname;
+  const match = (pattern) => p === pattern || p.startsWith(pattern + '/');
+  if (p === '/api/homes') return { homes: [HOME] };
+  if (p === '/api/categories') return { categories: [CATEGORY] };
+  if (p === '/api/policy') return { policy: POLICY };
+  if (p === '/api/auth/me') return global.__asAdmin ? { user: ADMIN_USER } : global.__asAdmin === false ? { user: MEMBER_USER } : (() => { const e = new Error('unauth'); e.status = 401; throw e; })();
+  if (p === '/api/items' && method === 'GET') return { items: [ITEM], total: 1 };
+  if (match('/api/items') && method === 'GET') return { item: ITEM, copies: [{ ...COPY, homeId: HOME }] };
+  if (p.startsWith('/api/copies/') && method === 'GET') return { copy: COPY, item: ITEM, home: HOME };
+  if (p === '/api/copies' && method === 'GET') return { copies: [{ ...COPY, itemId: ITEM, homeId: HOME }] };
+  if (p === '/api/loans/mine') return { loans: [LOAN] };
+  if (p === '/api/loans' && method === 'GET') return { loans: [LOAN], today: '2026-11-30' };
+  if (p === '/api/fines/mine') return { fines: [FINE] };
+  if (p === '/api/fines' && method === 'GET') return { fines: [FINE] };
+  if (p === '/api/payments' && method === 'GET') return { payments: [PAYMENT] };
+  if (p === '/api/payments/mine') return { payments: [PAYMENT] };
+  if (p === '/api/users' && method === 'GET') return { users: [MEMBER_USER, ADMIN_USER] };
+  if (p === '/api/stats') return {
+    totalItems: 12, totalCopies: 20, available: 15, issued: 5, overdue: 1, activeUsers: 8, pendingUsers: 2,
+    outstandingFinesTotal: 15, outstandingFinesCount: 1,
+    itemsByHome: [{ home: 'Koppam Nedumpally', count: 10 }], itemsByCategory: [{ category: 'Fiction', count: 5 }],
+    recentIssues: [LOAN], recentReturns: [], monthly: [{ month: '2026-11', issues: 3, returns: 2 }],
+  };
+  if (p === '/api/audit') return { logs: [{ createdAt: new Date().toISOString(), actorName: 'Admin', action: 'user.approved', entityType: 'user', entityId: USER_ID }], total: 1 };
+  if (p === '/api/auth/setup-status') return { available: true };
+  if (p === '/api/auth/bootstrap-admin' && method === 'POST') return { ok: true, libraryUserNumber: 'NEDU_0001', message: 'Administrator account created — you can now sign in.' };
+  if (p.startsWith('/api/reports/')) return { title: 'Test Report', columns: [{ key: 'a', label: 'A' }], rows: [{ a: 1 }], range: { from: '2026-11-01', to: '2026-11-30' } };
+  if (p === '/api/loans/checkout-preview' && method === 'POST') return { item: ITEM, home: HOME, blockers: [], dueDate: '2026-12-30' };
+  if (p === '/api/loans/return-preview' && method === 'POST') return { item: ITEM, home: HOME, loan: LOAN, borrower: MEMBER_USER, daysOverdue: 2, fineAmount: 10, ratePerDay: 5 };
+  return { ok: true };
+}
+
+async function run() {
+  const app = createApp();
+  const server = http.createServer(app);
+  await new Promise((resolve) => server.listen(0, resolve));
+  const port = server.address().port;
+  const base = `http://127.0.0.1:${port}`;
+
+  const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium', args: ['--use-fake-ui-for-media-stream'] });
+  const errors = [];
+  let failures = 0;
+
+  async function checkPage(label, hash, { asAdmin = null } = {}) {
+    global.__asAdmin = asAdmin;
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    const pageErrors = [];
+    // Real bugs only: uncaught JS exceptions, and console.error calls that aren't just the sandbox
+    // blocking outbound CDN requests (Google Fonts / cdnjs are unreachable here but will work on a
+    // real host with normal internet access — that's a sandbox network limitation, not an app bug).
+    page.on('pageerror', (err) => pageErrors.push(String(err)));
+    page.on('console', (msg) => {
+      if (msg.type() !== 'error') return;
+      const text = msg.text();
+      if (/Failed to load resource|ERR_TUNNEL_CONNECTION_FAILED|net::ERR_/.test(text)) return;
+      pageErrors.push(text);
+    });
+    // Stub out the CDN libraries (unreachable in this sandbox's network) with minimal fakes so the
+    // app code that calls them still runs and can be checked for its OWN bugs, rather than every
+    // page failing on "Chart is not defined" etc. A real deployment reaches the real CDNs fine.
+    await page.route('**/fonts.googleapis.com/**', (route) => route.fulfill({ status: 200, contentType: 'text/css', body: '' }));
+    await page.route('**cdnjs.cloudflare.com/ajax/libs/qrcodejs/**', (route) => route.fulfill({ status: 200, contentType: 'application/javascript',
+      body: `window.QRCode=function(el,opts){var img=document.createElement('img');img.width=opts.width;img.height=opts.height;img.src='data:image/png;base64,iVBORw0KGgo=';el.appendChild(img);};window.QRCode.CorrectLevel={L:1,M:0,Q:3,H:2};` }));
+    await page.route('**cdnjs.cloudflare.com/ajax/libs/jsqr/**', (route) => route.fulfill({ status: 200, contentType: 'application/javascript', body: `window.jsQR=function(){return null;};` }));
+    await page.route('**cdnjs.cloudflare.com/ajax/libs/Chart.js/**', (route) => route.fulfill({ status: 200, contentType: 'application/javascript',
+      body: `window.Chart=function(ctx,cfg){this.ctx=ctx;this.cfg=cfg;};` }));
+    await page.route('**cdnjs.cloudflare.com/ajax/libs/jspdf/**', (route) => route.fulfill({ status: 200, contentType: 'application/javascript',
+      body: `window.jspdf={jsPDF:function(){this.text=function(){return this;};this.autoTable=function(){return this;};this.save=function(){};}};` }));
+    await page.route('**cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/**', (route) => route.fulfill({ status: 200, contentType: 'application/javascript', body: `` }));
+    await page.route('**cdnjs.cloudflare.com/ajax/libs/xlsx/**', (route) => route.fulfill({ status: 200, contentType: 'application/javascript',
+      body: `window.XLSX={utils:{json_to_sheet:function(){return {};},book_new:function(){return {};},book_append_sheet:function(){}},writeFile:function(){}};` }));
+    await page.route('**/api/**', async (route) => {
+      const req = route.request();
+      try {
+        const body = fixtureFor(req.method(), req.url());
+        await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+      } catch (e) {
+        await route.fulfill({ status: e.status || 500, contentType: 'application/json', body: JSON.stringify({ error: { code: 'ERR', message: e.message } }) });
+      }
+    });
+    await page.goto(`${base}/#${hash}`, { waitUntil: 'networkidle' });
+    await page.waitForTimeout(300);
+    const bodyText = await page.textContent('body').catch(() => '');
+    const hasContent = bodyText && bodyText.trim().length > 20;
+    if (pageErrors.length || !hasContent) {
+      failures++;
+      console.log(`FAIL [${label}] hash=${hash}`);
+      pageErrors.forEach((e) => console.log('   console/page error:', e));
+      if (!hasContent) console.log('   page appears empty');
+    } else {
+      console.log(`ok   [${label}] hash=${hash} (${bodyText.trim().length} chars rendered)`);
+    }
+    await context.close();
+  }
+
+  const publicPages = ['/', '/about', '/how-it-works', '/homes', '/collection', `/item/${ITEM_ID}`, '/support', '/login', '/register', '/forgot-password', '/setup'];
+  for (const hash of publicPages) await checkPage('public', hash, { asAdmin: null });
+
+  const memberPages = ['/dashboard', '/scan', '/my-books', '/fines', '/profile'];
+  for (const hash of memberPages) await checkPage('member', hash, { asAdmin: false });
+
+  const adminPages = [
+    '/admin', '/admin/inventory/add', '/admin/inventory/items', '/admin/inventory/copies', '/admin/inventory/scan',
+    '/admin/inventory/categories', '/admin/inventory/homes', '/admin/return', '/admin/loans/all', '/admin/loans/active',
+    '/admin/loans/overdue', '/admin/users/all', '/admin/users/pending', '/admin/fines', '/admin/payments',
+    '/admin/payments/history', '/admin/reports/issues', '/admin/reports/home_inventory', '/admin/policies', '/admin/audit',
+  ];
+  for (const hash of adminPages) await checkPage('admin', hash, { asAdmin: true });
+
+  await browser.close();
+  server.close();
+  console.log(`\n${failures ? 'FAILED' : 'ALL PASSED'}: ${publicPages.length + memberPages.length + adminPages.length - failures}/${publicPages.length + memberPages.length + adminPages.length} pages clean`);
+  process.exit(failures ? 1 : 0);
+}
+
+run().catch((e) => { console.error('smoke test crashed:', e); process.exit(1); });

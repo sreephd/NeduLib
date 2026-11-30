@@ -1,0 +1,73 @@
+'use strict';
+const router = require('express').Router();
+const Item = require('../models/Item');
+const Copy = require('../models/Copy');
+const inventoryService = require('../services/inventoryService');
+const { requireAuth, requireAdmin } = require('../middleware/auth');
+const { Errors } = require('../lib/errors');
+
+/** Public browse/search — title, author, ISBN, type, category, language, home, availability, keyword. */
+router.get('/', async (req, res, next) => {
+  try {
+    const { q, itemType, categoryId, language, homeId, availability, page = 1, pageSize = 24 } = req.query;
+    const query = { isActive: true };
+    if (q) query.$text = { $search: q };
+    if (itemType) query.itemType = itemType;
+    if (categoryId) query.categoryId = categoryId;
+    if (language) query.language = language;
+
+    let items = await Item.find(query).sort(q ? { score: { $meta: 'textScore' } } : { title: 1 }).limit(500).lean();
+    const itemIds = items.map((i) => i._id);
+    const copyFilter = { itemId: { $in: itemIds } };
+    if (homeId) copyFilter.homeId = homeId;
+    const copies = await Copy.find(copyFilter).lean();
+    const byItem = {};
+    for (const c of copies) (byItem[String(c.itemId)] ||= []).push(c);
+
+    items = items.map((i) => {
+      const cs = byItem[String(i._id)] || [];
+      return { ...i, copyCount: cs.length, availableCount: cs.filter((c) => c.status === 'available').length };
+    });
+    if (homeId) items = items.filter((i) => i.copyCount > 0);
+    if (availability === 'available') items = items.filter((i) => i.availableCount > 0);
+    if (availability === 'issued') items = items.filter((i) => i.copyCount > 0 && i.availableCount === 0);
+
+    const start = (Number(page) - 1) * Number(pageSize);
+    const paged = items.slice(start, start + Number(pageSize));
+    res.json({ items: paged, total: items.length });
+  } catch (err) { next(err); }
+});
+
+router.get('/:id', async (req, res, next) => {
+  try {
+    const item = await Item.findById(req.params.id).lean();
+    if (!item) throw Errors.notFound('That title was not found.');
+    const copies = await Copy.find({ itemId: item._id }).populate('homeId', 'name shortCode').lean();
+    res.json({ item, copies });
+  } catch (err) { next(err); }
+});
+
+router.post('/', requireAuth, requireAdmin, async (req, res, next) => {
+  try {
+    const { itemType, title } = req.body || {};
+    if (!itemType) throw Errors.badRequest('Please choose an item type.');
+    if (!title || !title.trim()) throw Errors.badRequest('Please enter a title.');
+    const item = await inventoryService.createItem(req.user, req.body);
+    res.status(201).json({ item });
+  } catch (err) { next(err); }
+});
+
+router.patch('/:id', requireAuth, requireAdmin, async (req, res, next) => {
+  try { res.json({ item: await inventoryService.updateItem(req.user, req.params.id, req.body || {}) }); } catch (err) { next(err); }
+});
+
+router.post('/:id/copies', requireAuth, requireAdmin, async (req, res, next) => {
+  try {
+    const { homeId, count } = req.body || {};
+    if (!homeId) throw Errors.badRequest('Please choose a home/library location.');
+    const copies = await inventoryService.addCopies(req.user, req.params.id, req.body);
+    res.status(201).json({ copies, count: copies.length });
+  } catch (err) { next(err); }
+});
+
+module.exports = router;

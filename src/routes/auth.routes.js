@@ -1,0 +1,71 @@
+'use strict';
+const router = require('express').Router();
+const authService = require('../services/authService');
+const config = require('../config');
+const User = require('../models/User');
+const { requireAuth } = require('../middleware/auth');
+const { authLimiter } = require('../middleware/rateLimit');
+
+const COOKIE_OPTS = { httpOnly: true, sameSite: 'lax', secure: process.env.NODE_ENV === 'production', maxAge: 30 * 60 * 1000 };
+
+router.post('/register', authLimiter, async (req, res, next) => {
+  try {
+    const result = await authService.register(req.body || {});
+    res.status(201).json({ ok: true, status: result.status, message: 'Registration received. An administrator will review it and you will get an email once access is granted.' });
+  } catch (err) { next(err); }
+});
+
+router.post('/login', authLimiter, async (req, res, next) => {
+  try {
+    const { mobile, password } = req.body || {};
+    const { user, accessToken } = await authService.login(mobile, password);
+    res.cookie('nl_access', accessToken, COOKIE_OPTS);
+    res.json({ ok: true, accessToken, user: publicUser(user) });
+  } catch (err) { next(err); }
+});
+
+router.post('/forgot-password', authLimiter, async (req, res, next) => {
+  try { res.json(await authService.requestPasswordReset(req.body?.mobile)); } catch (err) { next(err); }
+});
+
+router.post('/reset-password', authLimiter, async (req, res, next) => {
+  try {
+    const { mobile, token, password, confirmPassword } = req.body || {};
+    res.json(await authService.resetPassword(mobile, token, password, confirmPassword));
+  } catch (err) { next(err); }
+});
+
+router.get('/setup-status', async (_req, res, next) => {
+  try {
+    const anyAdmin = await User.exists({ role: 'admin' });
+    res.json({ available: !!config.setupToken && !anyAdmin });
+  } catch (err) { next(err); }
+});
+
+router.post('/bootstrap-admin', authLimiter, async (req, res, next) => {
+  try {
+    const admin = await authService.bootstrapFirstAdmin(req.body || {});
+    res.status(201).json({ ok: true, libraryUserNumber: admin.libraryUserNumber, message: 'Administrator account created — you can now sign in.' });
+  } catch (err) { next(err); }
+});
+
+router.post('/logout', (req, res) => {
+  res.clearCookie('nl_access');
+  res.json({ ok: true });
+});
+
+router.get('/me', requireAuth, async (req, res, next) => {
+  try {
+    const user = await User.findById(req.user._id).lean();
+    res.json({ user: publicUser(user) });
+  } catch (err) { next(err); }
+});
+
+function publicUser(u) {
+  return {
+    id: u._id, fullName: u.fullName, mobile: u.mobile, email: u.email, role: u.role, status: u.status,
+    libraryUserNumber: u.libraryUserNumber, homeId: u.homeId, address: u.address, activeLoanCount: u.activeLoanCount,
+  };
+}
+
+module.exports = router;

@@ -1,0 +1,127 @@
+'use strict';
+const nodemailer = require('nodemailer');
+const config = require('../config');
+
+/* =======================================================================================
+   Notification provider adapter. The rest of the app calls Notify.email(...)/Notify.sms(...)
+   and never touches nodemailer directly — swapping Gmail SMTP for SendGrid/Mailgun/Twilio/
+   MSG91 later means rewriting only this file. See SETUP.md for how to configure SMTP.
+   ======================================================================================= */
+
+let _transporter = null;
+function transporter() {
+  if (_transporter) return _transporter;
+  if (!config.smtp.user || !config.smtp.pass) {
+    console.warn('[mailer] SMTP_USER/SMTP_PASS not set — emails will be logged to the console instead of sent. See SETUP.md.');
+    return null;
+  }
+  _transporter = nodemailer.createTransport({
+    host: config.smtp.host,
+    port: config.smtp.port,
+    secure: config.smtp.secure,
+    auth: { user: config.smtp.user, pass: config.smtp.pass },
+  });
+  return _transporter;
+}
+
+function wrapHtml(title, bodyHtml) {
+  return `<!doctype html><html><body style="margin:0;background:#f3efe4;font-family:Georgia,'Times New Roman',serif;color:#24302a">
+    <div style="max-width:560px;margin:0 auto;padding:28px 24px">
+      <div style="font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:#6b7a6f;margin-bottom:4px">NeduLib</div>
+      <div style="font-size:13px;color:#8a7b5c;margin-bottom:20px">Nedumpally Family Library</div>
+      <div style="background:#ffffff;border:1px solid #e4dcc4;border-radius:10px;padding:24px">
+        <h2 style="margin:0 0 14px;font-size:18px;color:#1f3d2e">${title}</h2>
+        <div style="font-size:14px;line-height:1.6">${bodyHtml}</div>
+      </div>
+      <div style="font-size:11px;color:#9a9284;margin-top:16px">This is an automated message from NeduLib. For help, contact Sreekumar Nedumpally at
+        <a href="mailto:sreenedumpally@gmail.com" style="color:#1f3d2e">sreenedumpally@gmail.com</a>.</div>
+    </div></body></html>`;
+}
+
+async function sendMail({ to, subject, title, bodyHtml }) {
+  const html = wrapHtml(title || subject, bodyHtml);
+  const t = transporter();
+  if (!t) {
+    console.log(`[mailer:DEV] would send to=${to} subject="${subject}"\n${bodyHtml.replace(/<[^>]+>/g, ' ')}`);
+    return { delivered: false, dev: true };
+  }
+  try {
+    const info = await t.sendMail({ from: config.mailFrom, to, subject, html });
+    return { delivered: true, messageId: info.messageId };
+  } catch (err) {
+    console.error('[mailer] send failed:', err.message);
+    return { delivered: false, error: err.message };
+  }
+}
+
+const Notify = {
+  /** New member registered — tell every admin so one of them can approve. */
+  async adminNewRegistration(user) {
+    const approveUrl = `${config.publicAppUrl}/#/admin/users/pending`;
+    return Promise.all(config.adminNotifyEmails.map((to) => sendMail({
+      to, subject: `NeduLib — new member awaiting approval: ${user.fullName}`,
+      title: 'A new member is waiting for approval',
+      bodyHtml: `<p><strong>${esc(user.fullName)}</strong> just registered with mobile ${esc(user.mobile)} and email ${esc(user.email)}.</p>
+        <p>They cannot sign in or borrow anything until an administrator grants access.</p>
+        <p><a href="${approveUrl}" style="color:#1f3d2e;font-weight:bold">Review pending members →</a></p>`,
+    })));
+  },
+  /** Admin approved — tell the member they can now log in, with their new library number. */
+  async userApproved(user) {
+    return sendMail({
+      to: user.email, subject: 'NeduLib — your account is approved',
+      title: `Welcome to NeduLib, ${user.fullName.split(' ')[0]}`,
+      bodyHtml: `<p>Your account has been reviewed and approved. You can now sign in with your mobile number and password.</p>
+        <p>Your library user number is <strong style="font-family:monospace;font-size:15px">${esc(user.libraryUserNumber)}</strong> — you can quote this at any family home's library.</p>
+        <p><a href="${config.publicAppUrl}/#/login" style="color:#1f3d2e;font-weight:bold">Sign in →</a></p>`,
+    });
+  },
+  async userRejected(user, reason) {
+    return sendMail({
+      to: user.email, subject: 'NeduLib — registration not approved',
+      title: 'Your registration was not approved',
+      bodyHtml: `<p>An administrator reviewed your NeduLib registration and did not approve it${reason ? `: <em>${esc(reason)}</em>` : '.'}</p>
+        <p>If you believe this is a mistake, please contact Sreekumar Nedumpally at sreenedumpally@gmail.com.</p>`,
+    });
+  },
+  async checkoutConfirmation(user, { title, code, dueDate }) {
+    return sendMail({ to: user.email, subject: `NeduLib — you borrowed "${title}"`, title: 'Checkout confirmed',
+      bodyHtml: `<p>You borrowed <strong>${esc(title)}</strong> (${esc(code)}). Please return it by <strong>${dueDate}</strong>.</p>
+        <p>You may renew once for 5 extra days, if requested on or before the due date.</p>` });
+  },
+  async dueSoonReminder(user, { title, code, dueDate }) {
+    return sendMail({ to: user.email, subject: `NeduLib — "${title}" is due soon`, title: 'A due date is approaching',
+      bodyHtml: `<p><strong>${esc(title)}</strong> (${esc(code)}) is due back on <strong>${dueDate}</strong>.</p>` });
+  },
+  async overdueNotice(user, { title, code, dueDate }) {
+    return sendMail({ to: user.email, subject: `NeduLib — "${title}" is overdue`, title: 'An item is overdue',
+      bodyHtml: `<p><strong>${esc(title)}</strong> (${esc(code)}) was due on <strong>${dueDate}</strong> and is now overdue. A fine of ₹5/day is accruing.</p>` });
+  },
+  async returnConfirmation(user, { title, code, fineAmount }) {
+    return sendMail({ to: user.email, subject: `NeduLib — "${title}" returned`, title: 'Return confirmed',
+      bodyHtml: `<p><strong>${esc(title)}</strong> (${esc(code)}) has been marked as returned. ${fineAmount > 0 ? `An overdue fine of ₹${fineAmount} has been recorded.` : 'No fine is due — thank you for returning it on time.'}</p>` });
+  },
+  async renewalConfirmation(user, { title, code, newDueDate }) {
+    return sendMail({ to: user.email, subject: `NeduLib — "${title}" renewed`, title: 'Renewal confirmed',
+      bodyHtml: `<p><strong>${esc(title)}</strong> (${esc(code)}) has been renewed. New due date: <strong>${newDueDate}</strong>.</p>` });
+  },
+  async fineGenerated(user, { title, amount }) {
+    return sendMail({ to: user.email, subject: `NeduLib — outstanding fine of ₹${amount}`, title: 'A fine is due',
+      bodyHtml: `<p>An overdue fine of <strong>₹${amount}</strong> was recorded for <strong>${esc(title)}</strong>. You can view payment options under Fines & Payments in your dashboard.</p>` });
+  },
+  async passwordReset(user, resetUrl) {
+    return sendMail({
+      to: user.email, subject: 'NeduLib — reset your password', title: 'Reset your password',
+      bodyHtml: `<p>We received a request to reset the password for your NeduLib account.</p>
+        <p><a href="${resetUrl}" style="color:#1f3d2e;font-weight:bold">Reset your password →</a> (this link expires in 30 minutes)</p>
+        <p>If you didn't request this, you can safely ignore this email.</p>` });
+  },
+  async paymentConfirmation(user, { amount, receiptNo }) {
+    return sendMail({ to: user.email, subject: `NeduLib — payment received (₹${amount})`, title: 'Payment confirmed',
+      bodyHtml: `<p>We've recorded your payment of <strong>₹${amount}</strong>. Receipt number: <strong>${esc(receiptNo)}</strong>.</p>` });
+  },
+};
+
+function esc(s) { return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+
+module.exports = { Notify, sendMail };
