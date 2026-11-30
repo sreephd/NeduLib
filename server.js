@@ -22,6 +22,7 @@ const loansRoutes = require('./src/routes/loans.routes');
 const { finesRouter, paymentsRouter } = require('./src/routes/fines.routes');
 const reportsRoutes = require('./src/routes/reports.routes');
 const miscRoutes = require('./src/routes/misc.routes');
+const internalRoutes = require('./src/routes/internal.routes');
 
 function createApp() {
   const app = express();
@@ -48,6 +49,7 @@ function createApp() {
   app.use('/api/payments', paymentsRouter);
   app.use('/api/reports', reportsRoutes);
   app.use('/api', miscRoutes);
+  app.use('/api', internalRoutes);
 
   app.get('/api/health', (_req, res) => res.json({ ok: true, time: new Date().toISOString() }));
   app.use('/api', notFoundHandler);
