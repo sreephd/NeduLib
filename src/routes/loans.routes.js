@@ -1,9 +1,12 @@
 'use strict';
 const router = require('express').Router();
 const Loan = require('../models/Loan');
+const Feedback = require('../models/Feedback');
 const circulation = require('../services/circulationService');
 const { requireAuth, requireAdmin } = require('../middleware/auth');
 const { todayLocal } = require('../lib/time');
+const { logAudit } = require('../lib/audit');
+const { Errors } = require('../lib/errors');
 
 router.post('/checkout-preview', requireAuth, async (req, res, next) => {
   try { res.json(await circulation.checkoutPreview((req.body?.code || '').toUpperCase(), req.user)); } catch (err) { next(err); }
@@ -27,6 +30,27 @@ router.post('/:id/renew', requireAuth, async (req, res, next) => {
 
 router.post('/mark-lost', requireAuth, requireAdmin, async (req, res, next) => {
   try { res.json({ copy: await circulation.markLost(req.user, (req.body?.code || '').toUpperCase(), req.body?.remarks) }); } catch (err) { next(err); }
+});
+
+/** A member leaves at least one line of feedback about a title they've returned — only once per
+ *  loan, only on their own loan, only after it's been returned (returns are always admin-processed,
+ *  never self-reported, so this can't be faked by simply claiming an item back). */
+router.post('/:id/feedback', requireAuth, async (req, res, next) => {
+  try {
+    const loan = await Loan.findById(req.params.id);
+    if (!loan) throw Errors.notFound('That loan was not found.');
+    if (String(loan.userId) !== String(req.user._id)) throw Errors.forbidden('You can only leave feedback on your own loans.');
+    if (loan.status !== 'returned') throw Errors.conflict('Feedback can only be left once an item has been returned.', 'NOT_RETURNED');
+    if (loan.feedbackGiven) throw Errors.conflict('Feedback has already been submitted for this loan.', 'ALREADY_GIVEN');
+    const comment = (req.body?.comment || '').trim();
+    if (!comment) throw Errors.badRequest('Please write at least one line about the material.');
+
+    const feedback = await Feedback.create({ loanId: loan._id, itemId: loan.itemId, userId: req.user._id, comment });
+    loan.feedbackGiven = true;
+    await loan.save();
+    await logAudit({ actor: req.user, action: 'feedback.submitted', entityType: 'loan', entityId: loan._id, newValue: { comment } });
+    res.status(201).json({ ok: true, feedback });
+  } catch (err) { next(err); }
 });
 
 router.get('/mine', requireAuth, async (req, res, next) => {
