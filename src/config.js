@@ -38,6 +38,11 @@ const config = {
   // terminal or local Node.js install needed. See SETUP.md §4. Leave unset to disable the route.
   setupToken: process.env.SETUP_TOKEN || '',
 
+  // Shared secret for the internal /api/internal/run-reminders endpoint, meant to be hit once a day
+  // by a Render Cron Job (or any other external scheduler) — there is no user session to check, so
+  // this header-based secret stands in for auth. Leave unset to keep the route disabled. See SETUP.md.
+  internalCronSecret: process.env.INTERNAL_CRON_SECRET || '',
+
   // ---- Library policy defaults (admin can override at runtime via Policy collection) ----
   policy: {
     loanDays: 30,
