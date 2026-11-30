@@ -2,6 +2,7 @@
 const router = require('express').Router();
 const Item = require('../models/Item');
 const Copy = require('../models/Copy');
+const Feedback = require('../models/Feedback');
 const inventoryService = require('../services/inventoryService');
 const { requireAuth, requireAdmin } = require('../middleware/auth');
 const { Errors } = require('../lib/errors');
@@ -43,7 +44,9 @@ router.get('/:id', async (req, res, next) => {
     const item = await Item.findById(req.params.id).lean();
     if (!item) throw Errors.notFound('That title was not found.');
     const copies = await Copy.find({ itemId: item._id }).populate('homeId', 'name shortCode').lean();
-    res.json({ item, copies });
+    const feedback = await Feedback.find({ itemId: item._id }).sort({ createdAt: -1 }).limit(50)
+      .populate('userId', 'fullName').lean();
+    res.json({ item, copies, feedback });
   } catch (err) { next(err); }
 });
 
