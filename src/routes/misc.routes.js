@@ -3,6 +3,7 @@ const router = require('express').Router();
 const Notification = require('../models/Notification');
 const AuditLog = require('../models/AuditLog');
 const ContactMessage = require('../models/ContactMessage');
+const SiteFeedback = require('../models/SiteFeedback');
 const User = require('../models/User');
 const Item = require('../models/Item');
 const Copy = require('../models/Copy');
@@ -66,6 +67,29 @@ router.post('/contact', async (req, res, next) => {
 });
 router.get('/contact', requireAuth, requireAdmin, async (_req, res, next) => {
   try { res.json({ messages: await ContactMessage.find().sort({ createdAt: -1 }).limit(200).lean() }); } catch (err) { next(err); }
+});
+
+// ---- site-wide suggestion form (footer link / QR on every page) ----
+router.post('/site-feedback', async (req, res, next) => {
+  try {
+    const name = (req.body?.name || '').trim();
+    const suggestion = (req.body?.suggestion || '').trim();
+    const homeId = req.body?.homeId || null;
+    if (!name) throw Errors.badRequest('Please enter your name.');
+    const wordCount = (suggestion.match(/\S+/g) || []).length;
+    if (!suggestion || wordCount < 10) throw Errors.badRequest('Please write at least 10 words of feedback.');
+    let homeLabel = '';
+    let resolvedHomeId = null;
+    if (homeId) {
+      const home = await Home.findById(homeId).lean();
+      if (home) { resolvedHomeId = home._id; homeLabel = home.name; }
+    }
+    const doc = await SiteFeedback.create({ name, homeId: resolvedHomeId, homeLabel, suggestion });
+    res.status(201).json({ ok: true, id: doc._id });
+  } catch (err) { next(err); }
+});
+router.get('/site-feedback', requireAuth, requireAdmin, async (_req, res, next) => {
+  try { res.json({ items: await SiteFeedback.find().sort({ createdAt: -1 }).limit(500).lean() }); } catch (err) { next(err); }
 });
 
 // ---- admin dashboard stats ----
