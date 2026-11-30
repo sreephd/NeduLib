@@ -121,10 +121,12 @@ const Router = {
       app.innerHTML = UI.shell(await r.handler(params) || "");
       window.scrollTo(0, 0);
       UI.wireHeader();
+      UI.wireFooter();
       return;
     }
     document.getElementById("app").innerHTML = UI.shell(Views.notFound());
     UI.wireHeader();
+    UI.wireFooter();
   },
 };
 window.addEventListener("hashchange", () => Router.resolve());
@@ -185,6 +187,8 @@ const UI = {
       <div><h4>Explore</h4><p><a href="#/collection">Browse Collection</a></p><p><a href="#/homes">Library Homes</a></p><p><a href="#/how-it-works">How It Works</a></p><p><a href="#/about">About NeduLib</a></p></div>
       <div><h4>Account</h4><p><a href="#/login">Sign In</a></p><p><a href="#/register">Register</a></p><p><a href="#/support">Support</a></p></div>
       <div><h4>Contact</h4><p style="color:#e7efe9">Sreekumar Nedumpally</p><p><a href="mailto:sreenedumpally@gmail.com">sreenedumpally@gmail.com</a></p></div>
+      <div><h4>Feedback</h4><p style="color:#b7c7bc">Scan to share a suggestion, or <a href="#/feedback">use this form</a>.</p>
+        <div id="footer-feedback-qr" style="background:#fff;padding:5px;border-radius:6px;width:86px;height:86px"></div></div>
     </div><div class="footer-bottom">© <span id="footer-year">${new Date().getFullYear()}</span> NeduLib — Nedumpally Family Library. Built for the family, by the family.</div></footer>`;
   },
   wireHeader() {
@@ -192,6 +196,11 @@ const UI = {
     if (toggle) toggle.onclick = () => document.getElementById("main-nav").classList.toggle("open");
     const signout = document.getElementById("util-signout");
     if (signout) signout.onclick = async (e) => { e.preventDefault(); await Api.post("/api/auth/logout"); State.user = null; Toast.ok("Signed out."); location.hash = "#/"; };
+  },
+  /** Renders the small "scan to leave feedback" QR into the shared footer, on every page. */
+  wireFooter() {
+    const slot = document.getElementById("footer-feedback-qr");
+    if (slot && window.QRCode) { slot.innerHTML = ""; new QRCode(slot, { text: `${location.origin}/#/feedback`, width: 76, height: 76, correctLevel: QRCode.CorrectLevel.M }); }
   },
 
   /** Sidebar + content wrapper for logged-in dashboard pages (user or admin). */
@@ -289,15 +298,10 @@ Views.about = async () => `
     <div class="section-head" style="text-align:left;margin:0 0 24px"><div class="kicker">About</div><h1>About NeduLib</h1></div>
     <h2>Story Behind this Initiative</h2>
     <p>Why I started putting all this online goes back to the people who came before us. Our elders believed in reading. They read to learn, and they shared what they learned so others could grow too.</p>
-    <p>I often heard my father and my brother say that reading changes a person. Many in our family from that generation said the same. What surprised me most was that when they felt bored, they picked up a book. Today, when we're bored, we usually do nothing or scroll on our phones. They found their happiness in books and in the things they collected.</p>
+    <p>I often heard my father, his siblings and other elders from our family say that reading changes a person. Many in our family from that generation said the same. What surprised me most was that when they felt bored, they picked up a book. Today, when we're bored, we usually do nothing or scroll on our phones. They found their happiness in books and in the things they collected.</p>
     <p>Here you will find rare and wonderful books, old magazines, CDs, DVDs and more.</p>
     <p>We humbly ask you to make good use of this collection. Please tell us what you think of this effort, and about the book or material you used. Your words will help us keep it going.</p>
-    <h2>Why this exists</h2>
-    <p>ഇതെല്ലാം ഡിജിറ്റലാക്കാൻ എന്നെ പ്രേരിപ്പിച്ചത് നമ്മുടെ മുൻതലമുറയാണ്. വായിച്ച് അറിവ് നേടണമെന്നും, ആ അറിവ് മറ്റുള്ളവർക്കും പകർന്നുകൊടുക്കണമെന്നും അവർ എന്നും ആഗ്രഹിച്ചിരുന്നു.</p>
-    <p>"വായന നിന്നെ മറ്റൊരാളാക്കും" എന്ന് അച്ഛനും വല്യച്ചന്മാരും പലതവണ പറയുന്നത് ഞാൻ കേട്ടിട്ടുണ്ട്. എന്നെ ഏറ്റവും അത്ഭുതപ്പെടുത്തിയത്, മുഷിവ് തോന്നുമ്പോൾ പോലും അവർ ഒരു പുസ്തകം കൈയിലെടുക്കും എന്നതാണ്. ഇന്ന് നമുക്ക് മുഷിയുമ്പോൾ ഒന്നും ചെയ്യാതിരിക്കും, അല്ലെങ്കിൽ ഫോണിൽ സ്ക്രോൾ ചെയ്യും. അവരാകട്ടെ സന്തോഷം കണ്ടെത്തിയത് പുസ്തകങ്ങളിലും അവർ ശേഖരിച്ചുവെച്ച കാര്യങ്ങളിലുമാണ്.</p>
-    <p>അപൂർവവും മനോഹരവുമായ പുസ്തകങ്ങൾ, പഴയ മാസികകൾ, സിഡികൾ, ഡിവിഡികൾ തുടങ്ങി പലതും ഇക്കൂട്ടത്തിലുണ്ട്.</p>
-    <p>ഈ ശേഖരം നന്നായി പ്രയോജനപ്പെടുത്തണമെന്ന് വിനീതമായി അഭ്യർത്ഥിക്കുന്നു. ഈ സംരംഭത്തെക്കുറിച്ചും, നിങ്ങൾ ഉപയോഗിച്ച പുസ്തകത്തെക്കുറിച്ചോ മറ്റു സാമഗ്രികളെക്കുറിച്ചോ ഉള്ള അഭിപ്രായം ഞങ്ങളെ അറിയിക്കണം. നിങ്ങളുടെ വാക്കുകളാണ് ഇത് മുന്നോട്ടു കൊണ്ടുപോകാൻ ഞങ്ങൾക്ക് പ്രചോദനം.</p>
-    <h2>Family library homes</h2>
+    <h2>Registered Branches to This Library</h2>
     <div class="grid grid-2" style="margin-top:16px">${State.homes.map(homeBlockHtml).join("")}</div>
   </div></section>`;
 
@@ -414,6 +418,45 @@ Views.support = async () => {
     </form>
   </div></section>`;
 };
+
+/** A short, public suggestion form — reachable from the footer link on every page, or by scanning the
+ *  QR code next to it. Deliberately minimal: name, home/location, and one suggestion (min 10 words). */
+Views.feedbackForm = async () => {
+  setTimeout(() => {
+    const form = document.getElementById('site-feedback-form');
+    if (!form) return;
+    form.addEventListener('submit', async function (e) {
+      e.preventDefault();
+      const f = new FormData(this);
+      const suggestion = (f.get('suggestion') || '').trim();
+      const wordCount = (suggestion.match(/\S+/g) || []).length;
+      if (wordCount < 10) return Toast.error(`Please write at least 10 words (currently ${wordCount}).`);
+      try {
+        await Api.post('/api/site-feedback', { name: f.get('name'), homeId: f.get('homeId') || null, suggestion });
+        location.hash = '#/feedback-received';
+      } catch (err) { Toast.error(friendlyError(err)); }
+    });
+  }, 0);
+  return `
+  <section class="section"><div class="wrap-narrow">
+    <div class="section-head" style="text-align:left;margin:0 0 24px"><div class="kicker">Feedback</div><h1>Share a suggestion</h1>
+      <p class="muted">Just a few quick questions — who you are, which family home you're connected to, and one suggestion for NeduLib.</p></div>
+    <form id="site-feedback-form" class="card" style="max-width:480px">
+      <div class="form-group"><label>Your name</label><input type="text" name="name" required></div>
+      <div class="form-group"><label>Home / location</label>
+        <select name="homeId"><option value="">— Not sure / none —</option>${State.homes.map((h) => `<option value="${h._id}">${esc(h.name)}</option>`).join("")}</select></div>
+      <div class="form-group"><label>Your suggestion (minimum 10 words)</label><textarea name="suggestion" rows="4" required placeholder="What would make NeduLib more useful for you?"></textarea></div>
+      <button class="btn btn-primary btn-block" type="submit">Submit feedback</button>
+    </form>
+  </div></section>`;
+};
+
+Views.feedbackReceived = async () => `
+  <div class="auth-shell"><div class="auth-card text-center">
+    <h2>Thank you!</h2>
+    <p class="muted">Your feedback has been received — we read every note, and it genuinely helps.</p>
+    <a class="btn btn-primary" href="#/">Return home</a>
+  </div></div>`;
 
 Views.notFound = () => `<section class="section"><div class="wrap text-center"><h1>Page not found</h1><p class="muted">That page doesn't exist.</p><a class="btn btn-primary" href="#/">Go home</a></div></section>`;
 Views.forbidden = () => `<section class="section"><div class="wrap text-center"><h1>Access restricted</h1><p class="muted">You don't have permission to view that page.</p><a class="btn btn-primary" href="#/">Go home</a></div></section>`;
@@ -927,7 +970,7 @@ const ADMIN_NAV = [
   { label: "Users", links: [["#/admin/users/all", "All Users"], ["#/admin/users/pending", "Pending Verification"], ["#/admin/users/active", "Active Users"], ["#/admin/users/suspended", "Suspended Users"]] },
   { label: "Fines & Payments", links: [["#/admin/fines", "Outstanding Fines"], ["#/admin/payments", "Payments"], ["#/admin/payments/history", "Payment History"]] },
   { label: "Reports", links: [["#/admin/reports/issues", "Issues"], ["#/admin/reports/returns", "Returns"], ["#/admin/reports/fine_defaulters", "Fine Defaulters"], ["#/admin/reports/home_inventory", "Home-wise Inventory"], ["#/admin/reports/home_circulation", "Home-wise Circulation"], ["#/admin/reports/inventory", "Inventory"]] },
-  { label: "System", links: [["#/admin/policies", "Library Policies"], ["#/admin/audit", "Audit Logs"]] },
+  { label: "System", links: [["#/admin/policies", "Library Policies"], ["#/admin/site-feedback", "Visitor Feedback"], ["#/admin/audit", "Audit Logs"]] },
 ];
 function adminSidebar() {
   return ADMIN_NAV.map((g) => `<div class="sidebar-group"><div class="sidebar-label">${g.label}</div>${g.links.map(([h, l]) => UI.sidebarLink(h, l)).join("")}</div>`).join("");
@@ -1432,6 +1475,15 @@ Views.admin.auditLogs = async () => {
   return adminShell(content, "Audit Logs");
 };
 
+/* ---- System: Visitor Feedback (read-only list of public suggestion-form submissions) ---- */
+Views.admin.siteFeedback = async () => {
+  const { items } = await Api.get("/api/site-feedback");
+  const content = `<div class="table-wrap"><table><thead><tr><th>When</th><th>Name</th><th>Home</th><th>Suggestion</th></tr></thead><tbody>
+    ${items.map((f) => `<tr><td>${fmtDateTime(f.createdAt)}</td><td>${esc(f.name)}</td><td>${esc(f.homeLabel || "—")}</td><td>${esc(f.suggestion)}</td></tr>`).join("")}
+  </tbody></table></div>${items.length ? "" : '<div class="empty-state">No feedback submitted yet.</div>'}`;
+  return adminShell(content, "Visitor Feedback");
+};
+
 /* =====================================================================================================
    12. ROUTE REGISTRATION
    ===================================================================================================== */
@@ -1442,6 +1494,8 @@ Router.add("/homes", Views.homes);
 Router.add("/collection", Views.collection);
 Router.add("/item/:id", Views.itemDetail);
 Router.add("/support", Views.support);
+Router.add("/feedback", Views.feedbackForm);
+Router.add("/feedback-received", Views.feedbackReceived);
 Router.add("/c/:code", Views.resolveCode);
 
 Router.add("/register", Views.register);
@@ -1472,6 +1526,7 @@ Router.add("/admin/payments", Views.admin.payments, { requireAdmin: true });
 Router.add("/admin/payments/history", Views.admin.paymentHistory, { requireAdmin: true });
 Router.add("/admin/reports/:type", Views.admin.report, { requireAdmin: true });
 Router.add("/admin/policies", Views.admin.policies, { requireAdmin: true });
+Router.add("/admin/site-feedback", Views.admin.siteFeedback, { requireAdmin: true });
 Router.add("/admin/audit", Views.admin.auditLogs, { requireAdmin: true });
 
 Router.add("/forbidden", async () => Views.forbidden());
