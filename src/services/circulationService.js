@@ -62,10 +62,11 @@ async function checkout(userId, code) {
     if (!userUpdated) throw Errors.conflict(`You already have the maximum of ${pol.maxActiveLoans} active loans, or your account is not active.`, 'LOAN_LIMIT');
 
     let loan;
+    const now = new Date();
     try {
       [loan] = await Loan.create([{
         copyId: code, itemId: item._id, userId, status: 'active',
-        issuedDate: today, loanPeriodDays: pol.loanDays, originalDueDate: dueDate, dueDate,
+        issuedDate: today, issuedAt: now, loanPeriodDays: pol.loanDays, originalDueDate: dueDate, dueDate,
         issuedBy: userId, renewalCount: 0,
       }], { session });
     } catch (err) {
@@ -80,7 +81,7 @@ async function checkout(userId, code) {
   }).then(async ({ loan, item, copy }) => {
     const user = await User.findById(userId);
     await logAudit({ actor: user, action: 'loan.issued', entityType: 'loan', entityId: loan._id, newValue: { code, title: item.title, dueDate } });
-    Notify.checkoutConfirmation(user, { title: item.title, code, dueDate }).catch(() => {});
+    Notify.checkoutConfirmation(user, { title: item.title, code, dueDate, issuedAt: loan.issuedAt }).catch(() => {});
     return { loanId: loan._id, dueDate, title: item.title, code };
   });
 }
@@ -130,8 +131,9 @@ async function returnItem(adminUser, code, note) {
   const user = await User.findById(result.loan.userId);
   await logAudit({ actor: adminUser, action: 'loan.returned', entityType: 'loan', entityId: result.loan._id, newValue: { code, daysOverdue: result.daysOverdue, fine: result.fine ? result.fine.amount : 0 } });
   if (result.fine) await logAudit({ actor: adminUser, action: 'fine.generated', entityType: 'fine', entityId: result.fine._id, newValue: { amount: result.fine.amount, userId: user._id } });
-  Notify.returnConfirmation(user, { title: item.title, code, fineAmount: result.fine ? result.fine.amount : 0 }).catch(() => {});
+  Notify.returnConfirmation(user, { title: item.title, code, fineAmount: result.fine ? result.fine.amount : 0, returnedAt: result.loan.returnedAt }).catch(() => {});
   if (result.fine) Notify.fineGenerated(user, { title: item.title, amount: result.fine.amount }).catch(() => {});
+  Notify.feedbackRequest(user, { title: item.title, code, loanId: result.loan._id }).catch(() => {});
   return { ...result, item };
 }
 
