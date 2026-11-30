@@ -214,10 +214,15 @@ tbody tr:hover{background:var(--green-soft)}
 .skeleton{background:linear-gradient(90deg,var(--border-soft) 25%,#fff 37%,var(--border-soft) 63%);background-size:400% 100%;animation:sk 1.4s ease infinite;border-radius:6px}
 @keyframes sk{0%{background-position:100% 50%}100%{background-position:0 50%}}
 .print-only{display:none}
+.print-sheet{padding:4mm}
+.print-caption{display:none}
+@page{margin:5mm}
 @media print{
   body *{visibility:hidden}
   #print-area,#print-area *{visibility:visible}
   #print-area{position:absolute;left:0;top:0;width:100%;display:block !important}
+  .print-caption{display:block;font-size:.62rem;color:var(--ink-faint);margin:0 0 4mm}
+  .sticker-sheet{gap:3mm}
   .sticker{border:1px solid #999;break-inside:avoid}
 }
 @media (max-width:760px){
