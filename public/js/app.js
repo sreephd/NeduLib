@@ -326,6 +326,16 @@ Views.collection = async (params, query) => {
   const search = new URLSearchParams(Object.entries(filters).filter(([,v]) => v)).toString();
   let result = { items: [], total: 0 };
   try { result = await Api.get("/api/items?" + search); } catch (e) { Toast.error(friendlyError(e)); }
+  setTimeout(() => {
+    const form = document.getElementById('collection-filters');
+    if (!form) return;
+    form.addEventListener('submit', function(e){
+      e.preventDefault();
+      const f = new FormData(this); const p = new URLSearchParams();
+      for (const pair of f.entries()) if (pair[1]) p.set(pair[0], pair[1]);
+      location.hash = '#/collection?' + p.toString();
+    });
+  }, 0);
   return `
   <section class="section-tight"><div class="wrap">
     <div class="page-head"><h1>Browse the Collection</h1></div>
@@ -339,8 +349,7 @@ Views.collection = async (params, query) => {
     </form>
     <p class="muted small" style="margin-bottom:14px">${result.total} title(s) found.</p>
     ${result.items.length ? `<div class="grid grid-4">${result.items.map(itemCardHtml).join("")}</div>` : `<div class="empty-state">No items match these filters yet.</div>`}
-  </div></section>
-  <script>document.getElementById('collection-filters').addEventListener('submit',function(e){e.preventDefault();var f=new FormData(this);var p=new URLSearchParams();for(var pair of f.entries()) if(pair[1]) p.set(pair[0],pair[1]);location.hash='#/collection?'+p.toString();});</script>`;
+  </div></section>`;
 };
 
 function itemCardHtml(i) {
@@ -376,7 +385,18 @@ Views.itemDetail = async ({ id }) => {
   </div></section>`;
 };
 
-Views.support = async () => `
+Views.support = async () => {
+  setTimeout(() => {
+    const form = document.getElementById('contact-form');
+    if (!form) return;
+    form.addEventListener('submit', async function(e){
+      e.preventDefault();
+      const f = new FormData(this);
+      try { await Api.post('/api/contact', { name: f.get('name'), email: f.get('email'), message: f.get('message') }); Toast.ok('Message sent — thank you!'); this.reset(); }
+      catch (err) { Toast.error(friendlyError(err)); }
+    });
+  }, 0);
+  return `
   <section class="section"><div class="wrap-narrow">
     <div class="section-head" style="text-align:left;margin:0 0 24px"><div class="kicker">Support</div><h1>Support & Contact</h1></div>
     <p>NeduLib is maintained by <strong>Sreekumar Nedumpally</strong>. For help with your account, a borrowing question, or to report an issue, reach out directly or use the form below.</p>
@@ -387,15 +407,8 @@ Views.support = async () => `
       <div class="form-group"><label>Message</label><textarea name="message" rows="4" required></textarea></div>
       <button class="btn btn-primary" type="submit">Send message</button>
     </form>
-  </div></section>
-  <script>
-    document.getElementById('contact-form').addEventListener('submit', async function(e){
-      e.preventDefault();
-      const f = new FormData(this);
-      try { await Api.post('/api/contact', { name: f.get('name'), email: f.get('email'), message: f.get('message') }); Toast.ok('Message sent — thank you!'); this.reset(); }
-      catch (err) { Toast.error(friendlyError(err)); }
-    });
-  </script>`;
+  </div></section>`;
+};
 
 Views.notFound = () => `<section class="section"><div class="wrap text-center"><h1>Page not found</h1><p class="muted">That page doesn't exist.</p><a class="btn btn-primary" href="#/">Go home</a></div></section>`;
 Views.forbidden = () => `<section class="section"><div class="wrap text-center"><h1>Access restricted</h1><p class="muted">You don't have permission to view that page.</p><a class="btn btn-primary" href="#/">Go home</a></div></section>`;
@@ -403,7 +416,20 @@ Views.forbidden = () => `<section class="section"><div class="wrap text-center">
 /* =====================================================================================================
    7. AUTH VIEWS
    ===================================================================================================== */
-Views.register = async () => `
+Views.register = async () => {
+  setTimeout(() => {
+    const form = document.getElementById('register-form');
+    if (!form) return;
+    form.addEventListener('submit', async function(e){
+      e.preventDefault();
+      const f = new FormData(this);
+      const body = { fullName:f.get('fullName'), mobile:f.get('mobile'), email:f.get('email'), homeId:f.get('homeId')||null,
+        address:f.get('address'), password:f.get('password'), confirmPassword:f.get('confirmPassword'), consent: f.get('consent')==='on' };
+      try { const r = await Api.post('/api/auth/register', body); Toast.ok(r.message); location.hash = '#/registration-received'; }
+      catch (err) { Toast.error(friendlyError(err)); }
+    });
+  }, 0);
+  return `
   <div class="auth-shell"><div class="auth-card">
     <h2 style="text-align:center">Register for NeduLib</h2>
     <p class="muted small" style="text-align:center;margin-bottom:22px">After you submit, an administrator reviews and approves new members — you'll get an email as soon as access is granted.</p>
@@ -420,17 +446,8 @@ Views.register = async () => `
       <button class="btn btn-primary btn-block btn-lg" type="submit">Submit registration</button>
     </form>
     <p class="small muted" style="text-align:center;margin-top:16px">Already registered? <a href="#/login">Sign in</a></p>
-  </div></div>
-  <script>
-    document.getElementById('register-form').addEventListener('submit', async function(e){
-      e.preventDefault();
-      const f = new FormData(this);
-      const body = { fullName:f.get('fullName'), mobile:f.get('mobile'), email:f.get('email'), homeId:f.get('homeId')||null,
-        address:f.get('address'), password:f.get('password'), confirmPassword:f.get('confirmPassword'), consent: f.get('consent')==='on' };
-      try { const r = await Api.post('/api/auth/register', body); Toast.ok(r.message); location.hash = '#/registration-received'; }
-      catch (err) { Toast.error(friendlyError(err)); }
-    });
-  </script>`;
+  </div></div>`;
+};
 
 Views.registrationReceived = async () => `
   <div class="auth-shell"><div class="auth-card text-center">
@@ -439,7 +456,21 @@ Views.registrationReceived = async () => `
     <a class="btn btn-primary" href="#/">Return home</a>
   </div></div>`;
 
-Views.login = async () => `
+Views.login = async () => {
+  setTimeout(() => {
+    const form = document.getElementById('login-form');
+    if (!form) return;
+    form.addEventListener('submit', async function(e){
+      e.preventDefault();
+      const f = new FormData(this);
+      try {
+        const r = await Api.post('/api/auth/login', { mobile:f.get('mobile'), password:f.get('password') });
+        State.user = r.user; Toast.ok('Welcome back, ' + r.user.fullName.split(' ')[0] + '.');
+        location.hash = isAdmin() ? '#/admin' : '#/dashboard';
+      } catch (err) { Toast.error(friendlyError(err)); }
+    });
+  }, 0);
+  return `
   <div class="auth-shell"><div class="auth-card">
     <h2 style="text-align:center">Sign in</h2>
     <form id="login-form">
@@ -449,20 +480,20 @@ Views.login = async () => `
     </form>
     <p class="small" style="text-align:center;margin-top:14px"><a href="#/forgot-password">Forgot your password?</a></p>
     <p class="small muted" style="text-align:center;margin-top:6px">New here? <a href="#/register">Register</a></p>
-  </div></div>
-  <script>
-    document.getElementById('login-form').addEventListener('submit', async function(e){
-      e.preventDefault();
-      const f = new FormData(this);
-      try {
-        const r = await Api.post('/api/auth/login', { mobile:f.get('mobile'), password:f.get('password') });
-        State.user = r.user; Toast.ok('Welcome back, ' + r.user.fullName.split(' ')[0] + '.');
-        location.hash = isAdmin() ? '#/admin' : '#/dashboard';
-      } catch (err) { Toast.error(friendlyError(err)); }
-    });
-  </script>`;
+  </div></div>`;
+};
 
-Views.forgotPassword = async () => `
+Views.forgotPassword = async () => {
+  setTimeout(() => {
+    const form = document.getElementById('forgot-form');
+    if (!form) return;
+    form.addEventListener('submit', async function(e){
+      e.preventDefault();
+      try { await Api.post('/api/auth/forgot-password', { mobile:new FormData(this).get('mobile') }); Toast.ok('If that number is registered, a reset email is on its way.'); this.reset(); }
+      catch (err) { Toast.error(friendlyError(err)); }
+    });
+  }, 0);
+  return `
   <div class="auth-shell"><div class="auth-card">
     <h2 style="text-align:center">Reset your password</h2>
     <p class="muted small" style="text-align:center">Enter your registered mobile number — if it matches an account, we'll email a reset link to the address on file.</p>
@@ -470,18 +501,22 @@ Views.forgotPassword = async () => `
       <div class="form-group"><label>Mobile number</label><input type="tel" name="mobile" required></div>
       <button class="btn btn-primary btn-block" type="submit">Send reset link</button>
     </form>
-  </div></div>
-  <script>
-    document.getElementById('forgot-form').addEventListener('submit', async function(e){
-      e.preventDefault();
-      try { await Api.post('/api/auth/forgot-password', { mobile:new FormData(this).get('mobile') }); Toast.ok('If that number is registered, a reset email is on its way.'); this.reset(); }
-      catch (err) { Toast.error(friendlyError(err)); }
-    });
-  </script>`;
+  </div></div>`;
+};
 
 Views.resetPassword = async () => {
   const q = new URLSearchParams(location.hash.split("?")[1] || "");
   const token = q.get("token") || ""; const mobile = q.get("m") || "";
+  setTimeout(() => {
+    const form = document.getElementById('reset-form');
+    if (!form) return;
+    form.addEventListener('submit', async function(e){
+      e.preventDefault(); const f = new FormData(this);
+      try { await Api.post('/api/auth/reset-password', { mobile:f.get('mobile'), token:f.get('token'), password:f.get('password'), confirmPassword:f.get('confirmPassword') });
+        Toast.ok('Password updated — please sign in.'); location.hash = '#/login'; }
+      catch (err) { Toast.error(friendlyError(err)); }
+    });
+  }, 0);
   return `<div class="auth-shell"><div class="auth-card">
     <h2 style="text-align:center">Set a new password</h2>
     <form id="reset-form">
@@ -490,15 +525,7 @@ Views.resetPassword = async () => {
       <div class="form-group"><label>Confirm new password</label><input type="password" name="confirmPassword" required minlength="8"></div>
       <button class="btn btn-primary btn-block" type="submit">Update password</button>
     </form>
-  </div></div>
-  <script>
-    document.getElementById('reset-form').addEventListener('submit', async function(e){
-      e.preventDefault(); const f = new FormData(this);
-      try { await Api.post('/api/auth/reset-password', { mobile:f.get('mobile'), token:f.get('token'), password:f.get('password'), confirmPassword:f.get('confirmPassword') });
-        Toast.ok('Password updated — please sign in.'); location.hash = '#/login'; }
-      catch (err) { Toast.error(friendlyError(err)); }
-    });
-  </script>`;
+  </div></div>`;
 };
 
 Views.firstAdminSetup = async () => {
@@ -511,6 +538,18 @@ Views.firstAdminSetup = async () => {
       <a class="btn btn-primary" href="#/login">Go to sign in</a>
     </div></div>`;
   }
+  setTimeout(() => {
+    const form = document.getElementById('bootstrap-form');
+    if (!form) return;
+    form.addEventListener('submit', async function(e){
+      e.preventDefault(); const f = new FormData(this);
+      try {
+        const r = await Api.post('/api/auth/bootstrap-admin', { setupToken:f.get('setupToken'), fullName:f.get('fullName'), mobile:f.get('mobile'), email:f.get('email'), password:f.get('password'), confirmPassword:f.get('confirmPassword') });
+        Toast.ok('Administrator created — library number ' + r.libraryUserNumber + '. Please sign in.');
+        location.hash = '#/login';
+      } catch (err) { Toast.error(friendlyError(err)); }
+    });
+  }, 0);
   return `<div class="auth-shell"><div class="auth-card">
     <h2 style="text-align:center">Create the first administrator</h2>
     <p class="muted small" style="text-align:center">This runs once, before anyone else can sign in. Enter the setup key you set as <code>SETUP_TOKEN</code> on your hosting provider.</p>
@@ -523,17 +562,7 @@ Views.firstAdminSetup = async () => {
       <div class="form-group"><label>Confirm password</label><input type="password" name="confirmPassword" required minlength="8"></div>
       <button class="btn btn-primary btn-block btn-lg" type="submit">Create administrator account</button>
     </form>
-  </div></div>
-  <script>
-    document.getElementById('bootstrap-form').addEventListener('submit', async function(e){
-      e.preventDefault(); const f = new FormData(this);
-      try {
-        const r = await Api.post('/api/auth/bootstrap-admin', { setupToken:f.get('setupToken'), fullName:f.get('fullName'), mobile:f.get('mobile'), email:f.get('email'), password:f.get('password'), confirmPassword:f.get('confirmPassword') });
-        Toast.ok('Administrator created — library number ' + r.libraryUserNumber + '. Please sign in.');
-        location.hash = '#/login';
-      } catch (err) { Toast.error(friendlyError(err)); }
-    });
-  </script>`;
+  </div></div>`;
 };
 
 /* =====================================================================================================
