@@ -141,9 +141,61 @@ async function run() {
   ];
   for (const hash of adminPages) await checkPage('admin', hash, { asAdmin: true });
 
+  /* ---------------------------------------------------------------------------------------------
+     REAL FORM SUBMISSION CHECKS. The page-load checks above only prove each view renders without
+     throwing — they never click Submit, so a form whose JS never actually wires up (e.g. a
+     <script> tag injected via innerHTML, which the DOM spec never executes) passes them anyway and
+     silently falls back to a native HTML form submission instead of calling the API. That exact bug
+     shipped once already (the /setup page) and was only caught by a human hitting it in production.
+     These checks click Submit for real and assert (a) the matching API endpoint was actually called,
+     and (b) the browser did not perform a native navigation (which would leak the field values,
+     passwords included, into the URL as a query string). */
+  async function checkFormSubmits(label, hash, { asAdmin = null, fill = {}, checkboxes = [], submitSelector = 'button[type="submit"]', apiPathSubstring }) {
+    global.__asAdmin = asAdmin;
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    let apiCalled = false;
+    page.on('request', (req) => { if (req.url().includes(apiPathSubstring)) apiCalled = true; });
+    await page.route('**/fonts.googleapis.com/**', (route) => route.fulfill({ status: 200, contentType: 'text/css', body: '' }));
+    await page.route('**/api/**', async (route) => {
+      const req = route.request();
+      try { const body = fixtureFor(req.method(), req.url()); await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) }); }
+      catch (e) { await route.fulfill({ status: e.status || 500, contentType: 'application/json', body: JSON.stringify({ error: { code: 'ERR', message: e.message } }) }); }
+    });
+    await page.goto(`${base}/#${hash}`, { waitUntil: 'networkidle' });
+    await page.waitForTimeout(300);
+    for (const [name, value] of Object.entries(fill)) {
+      await page.fill(`[name="${name}"]`, value).catch(() => {});
+    }
+    for (const name of checkboxes) {
+      await page.check(`[name="${name}"]`).catch(() => {});
+    }
+    await page.click(submitSelector).catch(() => {});
+    await page.waitForTimeout(300);
+    const urlAfter = page.url();
+    const leaked = /[?&](password|confirmPassword|setupToken)=/.test(urlAfter);
+    if (!apiCalled || leaked) {
+      failures++;
+      console.log(`FAIL [${label}] hash=${hash} (form submit) — apiCalled=${apiCalled} leaked=${leaked} url=${urlAfter}`);
+    } else {
+      console.log(`ok   [${label}] hash=${hash} (form submit reaches ${apiPathSubstring}, no leak)`);
+    }
+    await context.close();
+  }
+
+  const formChecks = [
+    { label: 'public', hash: '/login', fill: { mobile: '9876543210', password: 'testpass123' }, apiPathSubstring: '/api/auth/login' },
+    { label: 'public', hash: '/register', fill: { fullName: 'Test User', mobile: '9876543211', email: 't2@example.com', password: 'testpass123', confirmPassword: 'testpass123' }, checkboxes: ['consent'], apiPathSubstring: '/api/auth/register' },
+    { label: 'public', hash: '/forgot-password', fill: { mobile: '9876543210' }, apiPathSubstring: '/api/auth/forgot-password' },
+    { label: 'public', hash: '/setup', fill: { setupToken: 'x', fullName: 'Admin', mobile: '9876543212', email: 'a@example.com', password: 'testpass123', confirmPassword: 'testpass123' }, apiPathSubstring: '/api/auth/bootstrap-admin' },
+    { label: 'public', hash: '/support', fill: { name: 'Test', email: 't3@example.com', message: 'hello' }, apiPathSubstring: '/api/contact' },
+  ];
+  for (const c of formChecks) await checkFormSubmits(c.label, c.hash, c);
+
+  const totalChecks = publicPages.length + memberPages.length + adminPages.length + formChecks.length;
   await browser.close();
   server.close();
-  console.log(`\n${failures ? 'FAILED' : 'ALL PASSED'}: ${publicPages.length + memberPages.length + adminPages.length - failures}/${publicPages.length + memberPages.length + adminPages.length} pages clean`);
+  console.log(`\n${failures ? 'FAILED' : 'ALL PASSED'}: ${totalChecks - failures}/${totalChecks} checks clean`);
   process.exit(failures ? 1 : 0);
 }
 
