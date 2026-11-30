@@ -116,8 +116,31 @@ told to contact an administrator to arrange payment, and nothing else breaks.
 ## 6. Known limitations (and how to remove them later)
 
 1. **Payment confirmation is manual.** A member who pays by UPI types in their reference/UTR number; an administrator checks it against their bank and clicks "Confirm" under **Fines & Payments → Payments**. True automatic verification needs a payment gateway webhook (e.g. Razorpay), which is a small addition on top of the existing `Payment` model and doesn't require touching anything else.
-2. **Due-date reminders aren't on an automatic clock yet.** This version doesn't yet include a scheduled job for "3 days before due" / "overdue" emails — the data (loan due dates) is all there, but nothing fires on a timer. The cleanest way to add this on Render's free tier is a small scheduled Cron Job service (Render supports these) that calls a new `/api/internal/run-reminders` route once a day. Flag this to Claude as a next step whenever you're ready for it.
-3. **Render's free tier sleeps when idle.** The app wakes on the next request automatically; there's no data loss, just a brief delay. Upgrading to Render's lowest paid tier (a few dollars a month) removes the sleep entirely, if that delay ever bothers the family.
+2. **Render's free tier sleeps when idle.** The app wakes on the next request automatically; there's no data loss, just a brief delay. Upgrading to Render's lowest paid tier (a few dollars a month) removes the sleep entirely, if that delay ever bothers the family.
+
+## 6a. Turn on daily due-date/overdue reminder emails
+
+The route exists (`POST /api/internal/run-reminders`) — it just needs something to call it once a day, since Render's free web service can't run its own background timer. Two options:
+
+**Option A — Render Cron Job (recommended, a few minutes):**
+
+1. Set an `INTERNAL_CRON_SECRET` environment variable on the **NeduLib** web service — any long random value (same idea as `SETUP_TOKEN`, just for this one internal route).
+2. On Render, **New → Cron Job**. Connect the same repository.
+3. **Schedule**: `0 3 * * *` (3 AM UTC ≈ 8:30 AM IST — adjust to taste).
+4. **Command**: a one-liner that POSTs to the route with the secret header, e.g.
+   ```
+   curl -X POST -H "x-internal-secret: $INTERNAL_CRON_SECRET" https://<your-render-url>/api/internal/run-reminders
+   ```
+   Add `INTERNAL_CRON_SECRET` as an environment variable on the Cron Job too (same value as the web service), so `$INTERNAL_CRON_SECRET` resolves.
+5. That's it — each run emails members whose loans are due in `reminderDaysBefore` days (default 3) exactly once, and anyone currently overdue at most once per calendar day, so running it more than once a day is harmless.
+
+**Option B — any outside scheduler** (a phone shortcut, a free cron-ping service, etc.) that can send one HTTPS POST a day with that same header — the route doesn't care who calls it, only that the secret matches.
+
+Until `INTERNAL_CRON_SECRET` is set, the route stays disabled (returns 503) — nothing to accidentally expose.
+
+## 6b. Set your UPI VPA for fine payments
+
+Sign in as admin → **System → Library Policies** → enter your UPI VPA (e.g. `9544598198@ybl`) and payee name, then save. The "Pay by UPI" screen a member sees for an outstanding fine will immediately show a scannable QR code (not just a link) built from that VPA — nothing else to configure.
 
 ## 7. Verification checklist
 
