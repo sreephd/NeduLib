@@ -181,7 +181,7 @@ const UI = {
   footer() {
     return `<footer class="site-footer"><div class="wrap">
       <div><div class="brand" style="color:#fff;margin-bottom:10px"><span class="brand-mark">N</span><span class="brand-text" style="color:#fff"><div class="name" style="color:#fff">NeduLib</div><div class="sub" style="color:#b7c7bc">Nedumpally Family Library</div></span></div>
-        <p>Preserving our family's knowledge, one collection at a time — a private catalogue and circulation system for books, CDs, DVDs, and cassettes across every Nedumpally home.</p></div>
+        <p>Preserving our family's knowledge — a private catalogue and circulation system for books, CDs, DVDs, and cassettes across every Nedumpally home.</p></div>
       <div><h4>Explore</h4><p><a href="#/collection">Browse Collection</a></p><p><a href="#/homes">Library Homes</a></p><p><a href="#/how-it-works">How It Works</a></p><p><a href="#/about">About NeduLib</a></p></div>
       <div><h4>Account</h4><p><a href="#/login">Sign In</a></p><p><a href="#/register">Register</a></p><p><a href="#/support">Support</a></p></div>
       <div><h4>Contact</h4><p style="color:#e7efe9">Sreekumar Nedumpally</p><p><a href="mailto:sreenedumpally@gmail.com">sreenedumpally@gmail.com</a></p></div>
@@ -219,8 +219,8 @@ Views.home = async () => {
   return `
   <section class="hero"><div class="wrap">
     <div class="eyebrow">Nedumpally Family Library</div>
-    <h1>Preserving our family's knowledge, one collection at a time.</h1>
-    <p class="lead">NeduLib catalogues and responsibly circulates the books, CDs, DVDs, and cassettes our family has gathered across Koppam, Vellinezhy, Sreekrishnapuram, and Delhi — so nothing valuable ever quietly disappears.</p>
+    <h1>Preserving our family's knowledge.</h1>
+    <p class="lead">NeduLib catalogues and responsibly circulates the books, CDs, DVDs, and cassettes our family has gathered across different Branches (Homes).</p>
     <form class="hero-search" onsubmit="event.preventDefault(); location.hash='#/collection?q='+encodeURIComponent(this.q.value)">
       <input name="q" type="text" placeholder="Search the collection — title, author, ISBN…">
       <button type="submit">Search</button>
@@ -250,7 +250,7 @@ Views.home = async () => {
   </div></section>
 
   <section class="section"><div class="wrap">
-    <div class="section-head"><div class="kicker">Family Library Homes</div><h2>Four homes, one catalogue</h2></div>
+    <div class="section-head"><div class="kicker">Family Library Homes</div><h2>One Family, Many homes, one catalogue</h2></div>
     <div class="grid grid-2">${State.homes.map(homeBlockHtml).join("")}</div>
   </div></section>
 
@@ -287,15 +287,16 @@ function homeBlockHtml(h) {
 Views.about = async () => `
   <section class="section"><div class="wrap-narrow">
     <div class="section-head" style="text-align:left;margin:0 0 24px"><div class="kicker">About</div><h1>About NeduLib</h1></div>
-    <p>NeduLib is a family initiative intended to digitally catalogue, preserve, and responsibly circulate valuable books and media collections belonging to different Nedumpally family homes.</p>
-    <p>The purpose is not only borrowing. It is also:</p>
-    <div class="grid grid-2" style="margin:20px 0 28px">
-      ${["Preservation — nothing valuable quietly disappears again.","Documentation — a real record of what the family owns and where.",
-         "Discoverability — find any title across any home in seconds.","Responsible sharing — borrow, renew, and return with simple rules everyone understands."]
-        .map((t)=>`<div class="card-flat"><p style="margin:0">${t}</p></div>`).join("")}
-    </div>
+    <h2>Story Behind this Initiative</h2>
+    <p>Why I started putting all this online goes back to the people who came before us. Our elders believed in reading. They read to learn, and they shared what they learned so others could grow too.</p>
+    <p>I often heard my father and my brother say that reading changes a person. Many in our family from that generation said the same. What surprised me most was that when they felt bored, they picked up a book. Today, when we're bored, we usually do nothing or scroll on our phones. They found their happiness in books and in the things they collected.</p>
+    <p>Here you will find rare and wonderful books, old magazines, CDs, DVDs and more.</p>
+    <p>We humbly ask you to make good use of this collection. Please tell us what you think of this effort, and about the book or material you used. Your words will help us keep it going.</p>
     <h2>Why this exists</h2>
-    <p>Family members often borrow physical items and sometimes forget to return them — valuable books and media can become misplaced or lost over time. NeduLib solves this with a proper digital inventory and circulation system: every physical copy carries its own QR code and is traceable through its entire lifecycle, from available, to issued, to returned.</p>
+    <p>ഇതെല്ലാം ഡിജിറ്റലാക്കാൻ എന്നെ പ്രേരിപ്പിച്ചത് നമ്മുടെ മുൻതലമുറയാണ്. വായിച്ച് അറിവ് നേടണമെന്നും, ആ അറിവ് മറ്റുള്ളവർക്കും പകർന്നുകൊടുക്കണമെന്നും അവർ എന്നും ആഗ്രഹിച്ചിരുന്നു.</p>
+    <p>"വായന നിന്നെ മറ്റൊരാളാക്കും" എന്ന് അച്ഛനും വല്യച്ചന്മാരും പലതവണ പറയുന്നത് ഞാൻ കേട്ടിട്ടുണ്ട്. എന്നെ ഏറ്റവും അത്ഭുതപ്പെടുത്തിയത്, മുഷിവ് തോന്നുമ്പോൾ പോലും അവർ ഒരു പുസ്തകം കൈയിലെടുക്കും എന്നതാണ്. ഇന്ന് നമുക്ക് മുഷിയുമ്പോൾ ഒന്നും ചെയ്യാതിരിക്കും, അല്ലെങ്കിൽ ഫോണിൽ സ്ക്രോൾ ചെയ്യും. അവരാകട്ടെ സന്തോഷം കണ്ടെത്തിയത് പുസ്തകങ്ങളിലും അവർ ശേഖരിച്ചുവെച്ച കാര്യങ്ങളിലുമാണ്.</p>
+    <p>അപൂർവവും മനോഹരവുമായ പുസ്തകങ്ങൾ, പഴയ മാസികകൾ, സിഡികൾ, ഡിവിഡികൾ തുടങ്ങി പലതും ഇക്കൂട്ടത്തിലുണ്ട്.</p>
+    <p>ഈ ശേഖരം നന്നായി പ്രയോജനപ്പെടുത്തണമെന്ന് വിനീതമായി അഭ്യർത്ഥിക്കുന്നു. ഈ സംരംഭത്തെക്കുറിച്ചും, നിങ്ങൾ ഉപയോഗിച്ച പുസ്തകത്തെക്കുറിച്ചോ മറ്റു സാമഗ്രികളെക്കുറിച്ചോ ഉള്ള അഭിപ്രായം ഞങ്ങളെ അറിയിക്കണം. നിങ്ങളുടെ വാക്കുകളാണ് ഇത് മുന്നോട്ടു കൊണ്ടുപോകാൻ ഞങ്ങൾക്ക് പ്രചോദനം.</p>
     <h2>Family library homes</h2>
     <div class="grid grid-2" style="margin-top:16px">${State.homes.map(homeBlockHtml).join("")}</div>
   </div></section>`;
@@ -365,7 +366,7 @@ function itemCardHtml(i) {
 Views.itemDetail = async ({ id }) => {
   let data;
   try { data = await Api.get(`/api/items/${id}`); } catch (e) { Toast.error(friendlyError(e)); return Views.notFound(); }
-  const { item, copies } = data;
+  const { item, copies, feedback = [] } = data;
   const homeGroups = {};
   for (const c of copies) { const hn = c.homeId?.name || "Unknown home"; (homeGroups[hn] ||= []).push(c); }
   return `<section class="section-tight"><div class="wrap-narrow">
@@ -382,6 +383,10 @@ Views.itemDetail = async ({ id }) => {
     <div style="margin-top:24px">
       ${State.user ? `<a class="btn btn-primary" href="#/scan">Scan & Borrow a copy →</a>` : `<a class="btn btn-primary" href="#/login">Sign in to borrow →</a>`}
     </div>
+    <h3 style="margin-top:28px">Member feedback</h3>
+    ${feedback.length
+      ? feedback.map((f)=>`<div class="card-flat" style="margin-bottom:10px"><p style="margin:0">${esc(f.comment)}</p><p class="small muted" style="margin:6px 0 0">— ${esc(f.userId?.fullName||"A family member")}, ${fmtDate(String(f.createdAt).slice(0,10))}</p></div>`).join("")
+      : `<p class="muted small">No feedback yet — be the first to share a line about this one after you return it.</p>`}
   </div></section>`;
 };
 
@@ -633,22 +638,29 @@ function wireScannerBox(formId, inputId, onCode) {
    out and pasted inside the front cover after printing. This was the feature that originally drove
    NeduLib's single-file/host-anywhere pivot, carried over into the new MongoDB-backed build.
    ===================================================================================================== */
+function loadImageEl(src) {
+  return new Promise((resolve, reject) => { const img = new Image(); img.onload = () => resolve(img); img.onerror = reject; img.src = src; });
+}
+
 const Sticker = {
   async renderInto(containerId, code, meta) {
     const el = document.getElementById(containerId);
     el.innerHTML = "";
     const qrDiv = document.createElement("div");
-    new QRCode(qrDiv, { text: `${location.origin}/#/c/${code}`, width: 132, height: 132, correctLevel: QRCode.CorrectLevel.M });
+    // Rendered at a higher native resolution than its 132px display size so it stays crisp on
+    // high-DPI (retina/phone) screens instead of looking blurry when the browser upscales it.
+    new QRCode(qrDiv, { text: `${location.origin}/#/c/${code}`, width: 320, height: 320, correctLevel: QRCode.CorrectLevel.M });
     el.innerHTML = `<div class="sticker">
       <div class="pattern top"></div>
       <div class="home">${esc(meta.homeName)}</div>
       <div class="lib">Nedumpally Family Library</div>
-      <div class="qr-slot" style="margin:2px auto;width:132px"></div>
+      <div class="qr-slot" style="margin:2px auto;width:132px;height:132px"></div>
       <div class="code">${esc(code)}</div>
       <div class="small" style="font-weight:600;margin-top:2px">${esc((meta.title || "").slice(0, 34))}</div>
       <div class="tag">Please return to the Nedumpally family library</div>
       <div class="pattern bottom"></div>
     </div>`;
+    qrDiv.querySelectorAll("img,canvas").forEach((n) => { n.style.width = "132px"; n.style.height = "132px"; });
     el.querySelector(".qr-slot").appendChild(qrDiv);
   },
   tileHtml(code, meta, qrDataUrl) {
@@ -663,10 +675,10 @@ const Sticker = {
       <div class="pattern bottom"></div>
     </div>`;
   },
-  async qrDataUrl(code) {
+  async qrDataUrl(code, size = 320) {
     return new Promise((resolve) => {
       const div = document.createElement("div"); div.style.display = "none"; document.body.appendChild(div);
-      new QRCode(div, { text: `${location.origin}/#/c/${code}`, width: 260, height: 260, correctLevel: QRCode.CorrectLevel.M });
+      new QRCode(div, { text: `${location.origin}/#/c/${code}`, width: size, height: size, correctLevel: QRCode.CorrectLevel.M });
       setTimeout(() => {
         const img = div.querySelector("img"), canvas = div.querySelector("canvas");
         resolve(img && img.src ? img.src : canvas ? canvas.toDataURL() : "");
@@ -674,13 +686,52 @@ const Sticker = {
       }, 60);
     });
   },
+  /** Renders the full bordered label (pattern, home name, QR, code, title, tag) as one flat PNG —
+   *  used for "Download PNG" so the file people save matches what gets printed, not a bare QR. */
+  async labelCanvasDataUrl(code, meta) {
+    const scale = 3, W = 300, H = 380;
+    const canvas = document.createElement("canvas");
+    canvas.width = W * scale; canvas.height = H * scale;
+    const ctx = canvas.getContext("2d");
+    ctx.scale(scale, scale);
+    ctx.fillStyle = "#ffffff"; ctx.fillRect(0, 0, W, H);
+    ctx.strokeStyle = "#8b9089"; ctx.lineWidth = 1.4; ctx.setLineDash([5, 4]);
+    ctx.strokeRect(6, 6, W - 12, H - 12);
+    ctx.setLineDash([]);
+    ctx.fillStyle = "#b8862f";
+    for (let x = 16; x < W - 16; x += 16) { ctx.beginPath(); ctx.moveTo(x, 16); ctx.lineTo(x + 8, 16); ctx.lineTo(x + 4, 24); ctx.closePath(); ctx.fill(); }
+    for (let x = 16; x < W - 16; x += 16) { ctx.beginPath(); ctx.moveTo(x, H - 24); ctx.lineTo(x + 8, H - 24); ctx.lineTo(x + 4, H - 16); ctx.closePath(); ctx.fill(); }
+    ctx.textAlign = "center";
+    ctx.fillStyle = "#1f4d3a"; ctx.font = "bold 11px Georgia, serif";
+    ctx.fillText((meta.homeName || "").toUpperCase(), W / 2, 42);
+    ctx.fillStyle = "#1c2420"; ctx.font = "bold 15px Georgia, serif";
+    ctx.fillText("Nedumpally Family Library", W / 2, 60);
+    const qrImg = await loadImageEl(await Sticker.qrDataUrl(code, 320));
+    const qrSize = 160;
+    ctx.drawImage(qrImg, W / 2 - qrSize / 2, 70, qrSize, qrSize);
+    ctx.fillStyle = "#1c2420"; ctx.font = "bold 13px ui-monospace, monospace";
+    ctx.fillText(code, W / 2, 70 + qrSize + 20);
+    ctx.font = "bold 12px Georgia, serif";
+    ctx.fillText((meta.title || "").slice(0, 34), W / 2, 70 + qrSize + 38);
+    ctx.fillStyle = "#8b9089"; ctx.font = "8px Georgia, serif";
+    ctx.fillText("Please return to the Nedumpally family library", W / 2, H - 16);
+    return canvas.toDataURL("image/png");
+  },
   async printCodes(list) {
     Toast.ok(`Preparing ${list.length} label(s) for printing…`);
     const tiles = await Promise.all(list.map(async (m) => this.tileHtml(m.code, m, await this.qrDataUrl(m.code))));
     let area = document.getElementById("print-area");
-    area.innerHTML = `<div style="padding:24px"><h2>NeduLib — QR labels</h2>
-      <p class="muted small">Generated ${new Date().toLocaleString("en-IN")} · Cut along the dashed border and paste inside the front cover.</p>
-      <div class="sticker-sheet" style="margin-top:16px">${tiles.join("")}</div></div>`;
+    area.innerHTML = `<div class="print-sheet">
+      <p class="print-caption">Cut along the dashed border and paste inside the front cover.</p>
+      <div class="sticker-sheet">${tiles.join("")}</div></div>`;
+    // Size the printed page to the sticker grid itself (not a full A4/Letter sheet), so printing
+    // one or two labels doesn't leave most of the page blank.
+    const cols = Math.min(3, list.length) || 1;
+    const rows = Math.ceil(list.length / cols) || 1;
+    const pageW = cols * 72 + 10, pageH = rows * 102 + 18; // mm — tuned to the 260px sticker + gaps/caption
+    let pageStyle = document.getElementById("print-page-size");
+    if (!pageStyle) { pageStyle = document.createElement("style"); pageStyle.id = "print-page-size"; document.head.appendChild(pageStyle); }
+    pageStyle.textContent = `@page { size: ${pageW}mm ${pageH}mm; margin: 5mm; }`;
     await new Promise((r) => setTimeout(r, 120));
     window.print();
     if (list.length) { try { await Api.post("/api/copies/mark-printed", { codes: list.map((m) => m.code) }); } catch (e) {} }
@@ -693,7 +744,7 @@ const Sticker = {
     await Sticker.renderInto("qr-preview-body", code, { homeName: home.name, title: item.title });
     document.getElementById("qr-preview-body").insertAdjacentHTML("beforeend", `<p class="small muted" style="margin-top:12px">Resolves to: <span class="mono">${location.origin}/#/c/${code}</span></p>`);
     document.getElementById("qr-download").onclick = async () => {
-      const url = await Sticker.qrDataUrl(code);
+      const url = await Sticker.labelCanvasDataUrl(code, { homeName: home.name, title: item.title });
       const a = document.createElement("a"); a.href = url; a.download = `nedulib-${code}.png`; a.click();
     };
     document.getElementById("qr-print").onclick = async () => { await Sticker.printCodes([{ code, homeName: home.name, title: item.title }]); Modal.close(); };
@@ -732,14 +783,30 @@ function loanTableHtml(loans, showActions) {
   return `<div class="table-wrap"><table><thead><tr><th>Title</th><th>Code</th><th>Due date</th><th>Status</th>${showActions ? "<th></th>" : ""}</tr></thead><tbody>
     ${loans.map((l) => {
       const overdue = l.status === "active" && l.dueDate < today;
-      return `<tr><td>${esc(l.itemId?.title || "—")}</td><td class="mono">${esc(l.copyId)}</td><td>${fmtDate(l.dueDate)}</td>
+      const needsFeedback = showActions && l.status === "returned" && !l.feedbackGiven;
+      const row = `<tr><td>${esc(l.itemId?.title || "—")}</td><td class="mono">${esc(l.copyId)}</td><td>${fmtDate(l.dueDate)}</td>
         <td>${overdue ? `<span class="badge badge-red">Overdue</span>` : l.status === "active" ? `<span class="badge badge-green">Active</span>` : l.status === "returned" ? `<span class="badge badge-gray">Returned</span>` : `<span class="badge badge-red">Lost</span>`}</td>
         ${showActions ? `<td>${l.status === "active" && l.renewalCount === 0 ? `<button class="btn btn-sm btn-outline" onclick="renewLoan('${l._id}')">Renew</button>` : ""}</td>` : ""}</tr>`;
+      const feedbackRow = needsFeedback ? `<tr><td colspan="${showActions ? 5 : 4}" style="background:var(--border-soft)">
+        <div style="display:flex;gap:8px;align-items:center;padding:6px 2px;flex-wrap:wrap">
+          <span class="small muted" style="white-space:nowrap">How was it?</span>
+          <input type="text" id="fb-${l._id}" placeholder="One line about ${esc(l.itemId?.title||"this item")}…" style="flex:1;min-width:160px">
+          <button class="btn btn-sm btn-primary" onclick="submitFeedback('${l._id}')">Share feedback</button>
+        </div>
+      </td></tr>` : "";
+      return row + feedbackRow;
     }).join("")}
   </tbody></table></div>`;
 }
 window.renewLoan = async (loanId) => {
   try { const r = await Api.post(`/api/loans/${loanId}/renew`); Toast.ok(`Renewed "${r.title}" — new due date ${fmtDate(r.dueDate)}.`); Router.resolve(); }
+  catch (err) { Toast.error(friendlyError(err)); }
+};
+window.submitFeedback = async (loanId) => {
+  const input = document.getElementById(`fb-${loanId}`);
+  const comment = (input?.value || "").trim();
+  if (!comment) return Toast.error("Please write at least one line first.");
+  try { await Api.post(`/api/loans/${loanId}/feedback`, { comment }); Toast.ok("Thanks for the feedback!"); Router.resolve(); }
   catch (err) { Toast.error(friendlyError(err)); }
 };
 
@@ -808,11 +875,17 @@ window.openPayModal = async (fineId, amount) => {
   Modal.open(`
     <div class="modal-head"><h3 style="margin:0">Pay ${money(amount)}</h3><button class="btn btn-ghost btn-sm" onclick="Modal.close()">✕</button></div>
     <div class="modal-body">
-      ${upiVpa ? `<p class="small muted">Scan with any UPI app, or tap the link on your phone:</p><p class="text-center"><a class="btn btn-outline" href="${upiLink}">Open UPI app →</a></p><p class="small mono text-center">${esc(upiVpa)}</p>`
+      ${upiVpa ? `<p class="small muted">Scan with any UPI app, or tap the link on your phone:</p>
+         <div id="upi-qr-slot" class="text-center" style="margin:4px 0 8px"></div>
+         <p class="text-center"><a class="btn btn-outline" href="${upiLink}">Open UPI app →</a></p><p class="small mono text-center">${esc(upiVpa)}</p>`
         : `<p class="small muted">UPI details haven't been configured yet by the administrator — please contact support for payment instructions, then submit your reference below once paid.</p>`}
       <div class="form-group" style="margin-top:14px"><label>Payment reference / UTR number</label><input type="text" id="pay-ref" placeholder="e.g. 123456789012"></div>
     </div>
     <div class="modal-foot"><button class="btn btn-primary" id="pay-submit">I've paid — submit reference</button></div>`);
+  if (upiVpa) {
+    const qrSlot = document.getElementById("upi-qr-slot");
+    if (qrSlot) new QRCode(qrSlot, { text: upiLink, width: 176, height: 176, correctLevel: QRCode.CorrectLevel.M });
+  }
   document.getElementById("pay-submit").onclick = async () => {
     try { await Api.post(`/api/payments/${payment._id}/submit-reference`, { reference: document.getElementById("pay-ref").value, method: "upi" });
       Toast.ok("Thanks — an administrator will confirm your payment shortly."); Modal.close(); Router.resolve(); }
@@ -975,16 +1048,37 @@ window.openEditItemModal = async (itemId) => {
   const { item } = await Api.get(`/api/items/${itemId}`);
   Modal.open(`<div class="modal-head"><h3 style="margin:0">Edit — ${esc(item.title)}</h3><button class="btn btn-ghost btn-sm" onclick="Modal.close()">✕</button></div>
     <div class="modal-body"><form id="edit-item-form">
+      <div class="grid grid-2">
+        <div class="form-group"><label>Item type</label><select name="itemType">${Object.entries(TYPE_LABEL).map(([k,v])=>`<option value="${k}" ${item.itemType===k?"selected":""}>${v}</option>`).join("")}</select></div>
+        <div class="form-group"><label>Category</label><select name="categoryId"><option value="">—</option>${State.categories.map((c)=>`<option value="${c._id}" ${String(item.categoryId)===c._id?"selected":""}>${esc(c.name)}</option>`).join("")}</select></div>
+      </div>
       <div class="form-group"><label>Title</label><input type="text" name="title" value="${esc(item.title)}"></div>
-      <div class="form-group"><label>Author</label><input type="text" name="author" value="${esc(item.author||"")}"></div>
+      <div class="grid grid-2">
+        <div class="form-group"><label>Author / Creator</label><input type="text" name="author" value="${esc(item.author||"")}"></div>
+        <div class="form-group"><label>ISBN / identifier</label><input type="text" name="isbn" value="${esc(item.isbn||"")}"></div>
+        <div class="form-group"><label>Publisher</label><input type="text" name="publisher" value="${esc(item.publisher||"")}"></div>
+        <div class="form-group"><label>Publication year</label><input type="number" name="publicationYear" value="${item.publicationYear ?? ""}"></div>
+        <div class="form-group"><label>Edition</label><input type="text" name="edition" value="${esc(item.edition||"")}"></div>
+        <div class="form-group"><label>Language</label><input type="text" name="language" value="${esc(item.language||"")}"></div>
+      </div>
       <div class="form-group"><label>Description</label><textarea name="description" rows="3">${esc(item.description||"")}</textarea></div>
+      <div class="form-group"><label>Keywords (comma-separated)</label><input type="text" name="keywords" value="${esc((item.keywords||[]).join(", "))}"></div>
       <div class="checkbox-row"><input type="checkbox" name="isActive" id="ei-active" ${item.isActive?"checked":""}><label for="ei-active" style="margin:0">Active (available for circulation)</label></div>
     </form></div>
     <div class="modal-foot"><button class="btn btn-primary" id="edit-item-save">Save</button></div>`);
   document.getElementById("edit-item-save").onclick = async () => {
     const f = new FormData(document.getElementById("edit-item-form"));
-    try { await Api.patch(`/api/items/${itemId}`, { title: f.get("title"), author: f.get("author"), description: f.get("description"), isActive: f.get("isActive")==="on" });
-      Toast.ok("Item updated."); Modal.close(); Router.resolve(); } catch (err) { Toast.error(friendlyError(err)); }
+    try {
+      await Api.patch(`/api/items/${itemId}`, {
+        itemType: f.get("itemType"), categoryId: f.get("categoryId") || null, title: f.get("title"),
+        author: f.get("author"), isbn: f.get("isbn"), publisher: f.get("publisher"),
+        publicationYear: f.get("publicationYear") ? Number(f.get("publicationYear")) : null,
+        edition: f.get("edition"), language: f.get("language"), description: f.get("description"),
+        keywords: (f.get("keywords")||"").split(",").map((s)=>s.trim()).filter(Boolean),
+        isActive: f.get("isActive")==="on",
+      });
+      Toast.ok("Item updated."); Modal.close(); Router.resolve();
+    } catch (err) { Toast.error(friendlyError(err)); }
   };
 };
 
@@ -1019,13 +1113,22 @@ window.openEditCopyModal = async (code) => {
     <div class="modal-body"><form id="edit-copy-form">
       <div class="form-group"><label>Status</label><select name="status">${["available","issued","lost","damaged","maintenance","archived"].map(s=>`<option value="${s}" ${copy.status===s?"selected":""}>${s}</option>`).join("")}</select></div>
       <div class="form-group"><label>Condition</label><input type="text" name="condition" value="${esc(copy.condition)}"></div>
+      <div class="grid grid-2">
+        <div class="form-group"><label>Acquisition date</label><input type="date" name="acquisitionDate" value="${copy.acquisitionDate||""}"></div>
+        <div class="form-group"><label>Price / value (₹)</label><input type="number" name="priceValue" value="${copy.priceValue ?? ""}"></div>
+      </div>
       <div class="form-group"><label>Shelf location</label><input type="text" name="shelfLocation" value="${esc(copy.shelfLocation||"")}"></div>
       <div class="form-group"><label>Remarks</label><input type="text" name="remarks" value="${esc(copy.remarks||"")}"></div>
     </form></div>
     <div class="modal-foot"><button class="btn btn-primary" id="edit-copy-save">Save</button></div>`);
   document.getElementById("edit-copy-save").onclick = async () => {
     const f = new FormData(document.getElementById("edit-copy-form"));
-    try { await Api.patch(`/api/copies/${code}`, Object.fromEntries(f)); Toast.ok("Copy updated."); Modal.close(); Router.resolve(); } catch (err) { Toast.error(friendlyError(err)); }
+    try {
+      const patch = Object.fromEntries(f);
+      patch.priceValue = f.get("priceValue") ? Number(f.get("priceValue")) : null;
+      await Api.patch(`/api/copies/${code}`, patch);
+      Toast.ok("Copy updated."); Modal.close(); Router.resolve();
+    } catch (err) { Toast.error(friendlyError(err)); }
   };
 };
 
@@ -1235,20 +1338,59 @@ Views.admin.report = async ({ type }) => {
   }, 0);
   return adminShell(content, REPORT_TITLES[type] || "Report");
 };
+function reportAdminName() { return (State.user && State.user.fullName) || "Administrator"; }
+function reportStamp() { return new Date().toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" }); }
+
 function exportCsv(data) {
-  const lines = [data.columns.map((c) => c.label).join(",")];
+  const lines = [
+    `"NeduLib — Nedumpally Family Library"`, `"Preserving our family's knowledge."`, `"${data.title}"`, "",
+    data.columns.map((c) => c.label).join(","),
+  ];
   for (const r of data.rows) lines.push(data.columns.map((c) => `"${String(r[c.key] ?? "").replace(/"/g,'""')}"`).join(","));
+  lines.push("", `"Generated ${reportStamp()} by ${reportAdminName()}"`);
   downloadBlob(new Blob(["﻿" + lines.join("\r\n")], { type: "text/csv" }), `nedulib-${data.title.replace(/\s+/g,"-").toLowerCase()}.csv`);
 }
 function exportXlsx(data) {
-  const ws = XLSX.utils.json_to_sheet(data.rows.map((r) => Object.fromEntries(data.columns.map((c) => [c.label, r[c.key]]))));
+  const colCount = Math.max(1, data.columns.length);
+  const aoa = [
+    ["NeduLib — Nedumpally Family Library"], ["Preserving our family's knowledge."], [data.title], [],
+    data.columns.map((c) => c.label),
+    ...data.rows.map((r) => data.columns.map((c) => r[c.key])),
+    [], [`Generated ${reportStamp()} by ${reportAdminName()}`],
+  ];
+  const ws = XLSX.utils.aoa_to_sheet(aoa);
+  ws["!merges"] = [0, 1, 2].map((r) => ({ s: { r, c: 0 }, e: { r, c: colCount - 1 } }));
   const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, data.title.slice(0, 31));
   XLSX.writeFile(wb, `nedulib-${data.title.replace(/\s+/g,"-").toLowerCase()}.xlsx`);
 }
+function pdfBrandHeader(doc, title) {
+  doc.setFillColor(31, 77, 58); doc.roundedRect(14, 9, 9, 9, 2, 2, "F");
+  doc.setTextColor(255, 255, 255); doc.setFont(undefined, "bold"); doc.setFontSize(10);
+  doc.text("N", 18.5, 15.6, { align: "center" });
+  doc.setTextColor(31, 77, 58); doc.setFontSize(13); doc.text("NeduLib", 27, 14);
+  doc.setFont(undefined, "normal"); doc.setFontSize(8.5); doc.setTextColor(139, 144, 137);
+  doc.text("Nedumpally Family Library — Preserving our family's knowledge.", 27, 18.6);
+  doc.setFontSize(11); doc.setTextColor(28, 36, 32); doc.setFont(undefined, "bold");
+  doc.text(title, 14, 28);
+  doc.setDrawColor(228, 220, 196); doc.line(14, 31, doc.internal.pageSize.getWidth() - 14, 31);
+}
+function pdfBrandFooter(doc) {
+  const pageCount = doc.internal.getNumberOfPages();
+  const stamp = reportStamp(), admin = reportAdminName();
+  for (let p = 1; p <= pageCount; p++) {
+    doc.setPage(p);
+    const w = doc.internal.pageSize.getWidth(), h = doc.internal.pageSize.getHeight();
+    doc.setDrawColor(228, 220, 196); doc.line(14, h - 12, w - 14, h - 12);
+    doc.setFont(undefined, "normal"); doc.setFontSize(7.5); doc.setTextColor(139, 144, 137);
+    doc.text(`Generated ${stamp} by ${admin}`, 14, h - 7);
+    doc.text(`Page ${p} of ${pageCount}`, w - 14, h - 7, { align: "right" });
+  }
+}
 function exportPdf(data) {
   const doc = new window.jspdf.jsPDF({ orientation: "landscape" });
-  doc.text(`NeduLib — ${data.title}`, 14, 14);
-  doc.autoTable({ head: [data.columns.map((c) => c.label)], body: data.rows.map((r) => data.columns.map((c) => String(r[c.key] ?? ""))), startY: 20, styles: { fontSize: 8 } });
+  pdfBrandHeader(doc, data.title);
+  doc.autoTable({ head: [data.columns.map((c) => c.label)], body: data.rows.map((r) => data.columns.map((c) => String(r[c.key] ?? ""))), startY: 35, styles: { fontSize: 8 }, margin: { top: 35, bottom: 16 } });
+  pdfBrandFooter(doc);
   doc.save(`nedulib-${data.title.replace(/\s+/g,"-").toLowerCase()}.pdf`);
 }
 function downloadBlob(blob, filename) { const url = URL.createObjectURL(blob); const a = document.createElement("a"); a.href = url; a.download = filename; a.click(); URL.revokeObjectURL(url); }
