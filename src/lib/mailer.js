@@ -84,9 +84,10 @@ const Notify = {
         <p>If you believe this is a mistake, please contact Sreekumar Nedumpally at sreenedumpally@gmail.com.</p>`,
     });
   },
-  async checkoutConfirmation(user, { title, code, dueDate }) {
+  async checkoutConfirmation(user, { title, code, dueDate, issuedAt }) {
+    const stamp = fmtStamp(issuedAt);
     return sendMail({ to: user.email, subject: `NeduLib — you borrowed "${title}"`, title: 'Checkout confirmed',
-      bodyHtml: `<p>You borrowed <strong>${esc(title)}</strong> (${esc(code)}). Please return it by <strong>${dueDate}</strong>.</p>
+      bodyHtml: `<p>You borrowed <strong>${esc(title)}</strong> (${esc(code)})${stamp ? ` on <strong>${stamp}</strong>` : ''}. Please return it by <strong>${dueDate}</strong>.</p>
         <p>You may renew once for 5 extra days, if requested on or before the due date.</p>` });
   },
   async dueSoonReminder(user, { title, code, dueDate }) {
@@ -97,9 +98,18 @@ const Notify = {
     return sendMail({ to: user.email, subject: `NeduLib — "${title}" is overdue`, title: 'An item is overdue',
       bodyHtml: `<p><strong>${esc(title)}</strong> (${esc(code)}) was due on <strong>${dueDate}</strong> and is now overdue. A fine of ₹5/day is accruing.</p>` });
   },
-  async returnConfirmation(user, { title, code, fineAmount }) {
+  async returnConfirmation(user, { title, code, fineAmount, returnedAt }) {
+    const stamp = fmtStamp(returnedAt);
     return sendMail({ to: user.email, subject: `NeduLib — "${title}" returned`, title: 'Return confirmed',
-      bodyHtml: `<p><strong>${esc(title)}</strong> (${esc(code)}) has been marked as returned. ${fineAmount > 0 ? `An overdue fine of ₹${fineAmount} has been recorded.` : 'No fine is due — thank you for returning it on time.'}</p>` });
+      bodyHtml: `<p><strong>${esc(title)}</strong> (${esc(code)}) was marked as returned${stamp ? ` on <strong>${stamp}</strong>` : ''}. ${fineAmount > 0 ? `An overdue fine of ₹${fineAmount} has been recorded.` : 'No fine is due — thank you for returning it on time.'}</p>` });
+  },
+  /** Sent right after a return is processed — invites the member to leave at least one line about
+   *  the material, for the item's "member feedback" section. */
+  async feedbackRequest(user, { title, code, loanId }) {
+    const url = `${config.publicAppUrl}/#/my-books`;
+    return sendMail({ to: user.email, subject: `NeduLib — how was "${title}"?`, title: 'Tell us what you thought',
+      bodyHtml: `<p>Thanks for returning <strong>${esc(title)}</strong> (${esc(code)}). Could you leave at least one line about it for other family members browsing the collection?</p>
+        <p><a href="${url}" style="color:#1f3d2e;font-weight:bold">Leave feedback →</a></p>` });
   },
   async renewalConfirmation(user, { title, code, newDueDate }) {
     return sendMail({ to: user.email, subject: `NeduLib — "${title}" renewed`, title: 'Renewal confirmed',
@@ -123,5 +133,10 @@ const Notify = {
 };
 
 function esc(s) { return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+function fmtStamp(d) {
+  if (!d) return '';
+  try { return new Date(d).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short', timeZone: config.timezone }); }
+  catch (e) { return ''; }
+}
 
 module.exports = { Notify, sendMail };
