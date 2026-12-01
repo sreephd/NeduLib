@@ -17,6 +17,12 @@ const Api = {
     });
     let data = null;
     try { data = await res.json(); } catch (e) { /* no body */ }
+    // A 401 while we believed we were signed in means the session ended server-side (idle-expired
+    // token, or the cookie was cleared by a browser/tab close elsewhere) — tell the user and send them
+    // back to sign in, rather than letting the page silently keep failing every call. A 401 on the
+    // login call itself (State.user is still null at that point) is just "wrong password", handled
+    // normally below.
+    if (res.status === 401 && path !== "/api/auth/login") handleSessionExpired();
     if (!res.ok) {
       const msg = data && data.error ? data.error.message : `Request failed (${res.status})`;
       const err = new Error(msg); err.status = res.status; err.code = data && data.error ? data.error.code : null;
@@ -48,6 +54,58 @@ function requireAuthRedirect() {
   if (!State.user) { location.hash = "#/login"; return false; }
   return true;
 }
+
+/* ---------------------------------------------------------------------------------------------------
+   1.5 IDLE TIMEOUT + SLIDING SESSION
+   Signs a member out automatically after 10 minutes with no mouse/keyboard/touch activity anywhere on
+   the page — "closing the tab" is approximated by making the access-token cookie a session cookie
+   (server-side, see auth.routes.js) so it's also cleared once the browser itself is fully closed,
+   which is as close as a plain cookie can get to a true per-tab signal. While the user IS active, a
+   lightweight "touch" call re-signs the access token every few minutes so a real, continuous work
+   session is never interrupted by the token's own shorter absolute expiry.
+--------------------------------------------------------------------------------------------------- */
+const IDLE_LIMIT_MS = 10 * 60 * 1000;
+const TOUCH_INTERVAL_MS = 4 * 60 * 1000;
+let _lastActivityAt = Date.now();
+let _lastTouchAt = 0;
+let _sessionNoticeShown = false;
+
+function markActivity() { _lastActivityAt = Date.now(); }
+["mousedown", "mousemove", "keydown", "scroll", "touchstart", "click"].forEach((evt) =>
+  document.addEventListener(evt, markActivity, { passive: true })
+);
+
+async function signOutForInactivity() {
+  if (!State.user) return;
+  State.user = null;
+  try { await Api.post("/api/auth/logout"); } catch (e) {}
+  try { const hr = await Api.get("/api/homes"); State.homes = hr.homes; } catch (e) {}
+  Toast.error("You were signed out after 10 minutes of inactivity, to keep your account secure. Please sign in again.");
+  location.hash = "#/login";
+  Router.resolve();
+}
+
+/** Called from Api._call whenever a request comes back 401 while we thought we were signed in — e.g.
+ *  the idle timer's own touch call finds the token already expired, or another tab signed out. */
+function handleSessionExpired() {
+  if (!State.user || _sessionNoticeShown) return;
+  _sessionNoticeShown = true;
+  State.user = null;
+  Toast.error("Your session has ended. Please sign in again.");
+  if ((location.hash.slice(1) || "/").split("?")[0] !== "/login") location.hash = "#/login";
+  Router.resolve();
+  setTimeout(() => { _sessionNoticeShown = false; }, 3000);
+}
+
+setInterval(() => {
+  if (!State.user) return;
+  const idleFor = Date.now() - _lastActivityAt;
+  if (idleFor >= IDLE_LIMIT_MS) { signOutForInactivity(); return; }
+  if (Date.now() - _lastTouchAt >= TOUCH_INTERVAL_MS) {
+    _lastTouchAt = Date.now();
+    Api.post("/api/auth/touch").catch(() => {});
+  }
+}, 30 * 1000);
 
 /* ---------------------------------------------------------------------------------------------------
    2. SMALL HELPERS
@@ -216,7 +274,7 @@ const UI = {
       <div><h4>Explore</h4><p><a href="#/collection">Browse Collection</a></p><p><a href="#/homes">Library Homes</a></p><p><a href="#/how-it-works">How It Works</a></p><p><a href="#/about">About NeduLib</a></p></div>
       <div><h4>Account</h4><p><a href="#/login">Sign In</a></p><p><a href="#/register">Register</a></p><p><a href="#/support">Support</a></p></div>
       <div><h4>Contact</h4><p style="color:#e7efe9">Sreekumar Nedumpally</p><p><a href="mailto:sreenedumpally@gmail.com">sreenedumpally@gmail.com</a></p></div>
-      <div><h4>Feedback</h4><p style="color:#b7c7bc">Scan to share a suggestion, or <a href="#/feedback">use this form</a>.</p>
+      <div><h4>Quick Book Review</h4><p style="color:#b7c7bc">Borrowed something recently? <a href="#/feedback">Leave a quick review</a> for other family members, or scan the code.</p>
         <div id="footer-feedback-qr" style="background:#fff;padding:5px;border-radius:6px;width:86px;height:86px"></div></div>
     </div><div class="footer-bottom">© <span id="footer-year">${new Date().getFullYear()}</span> NeduLib — Nedumpally Family Library. Built for the family, by the family.</div></footer>`;
   },
@@ -224,7 +282,17 @@ const UI = {
     const toggle = document.getElementById("nav-toggle");
     if (toggle) toggle.onclick = () => document.getElementById("main-nav").classList.toggle("open");
     const signout = document.getElementById("util-signout");
-    if (signout) signout.onclick = async (e) => { e.preventDefault(); await Api.post("/api/auth/logout"); State.user = null; Toast.ok("Signed out."); location.hash = "#/"; };
+    if (signout) signout.onclick = async (e) => {
+      e.preventDefault();
+      try { await Api.post("/api/auth/logout"); } catch (err) {}
+      State.user = null;
+      // Library-home phone numbers are only shown to signed-in members (see GET /api/homes) — refetch so
+      // the public view immediately reflects that once we're signed out, with no page reload needed.
+      try { const hr = await Api.get("/api/homes"); State.homes = hr.homes; } catch (err) {}
+      Toast.ok("Signed out.");
+      location.hash = "#/";
+      Router.resolve();
+    };
   },
   /** Renders the small "scan to leave feedback" QR into the shared footer, on every page. */
   wireFooter() {
@@ -315,7 +383,7 @@ function homeBlockHtml(h) {
     <div><h4 style="margin-bottom:2px">${esc(h.name)}</h4>
       <dl>
         ${h.address ? `<dt>Address</dt><dd>${esc(h.address)}</dd>` : ""}
-        ${h.contact ? `<dt>Contact</dt><dd>${esc(h.contact)}</dd>` : ""}
+        ${h.contact ? `<dt>Contact</dt><dd>${esc(h.contact)}</dd>` : (!State.user ? `<dt>Contact</dt><dd><a href="#/login">Sign in to view</a></dd>` : "")}
       </dl>
       ${h.description ? `<p class="small muted" style="margin-top:8px">${esc(h.description)}</p>` : ""}
       <div style="margin-top:8px;display:flex;gap:14px;flex-wrap:wrap;align-items:center">
@@ -446,10 +514,10 @@ Views.itemDetail = async ({ id }) => {
     <div style="margin-top:24px">
       ${State.user ? `<a class="btn btn-primary" href="#/scan">Scan & Borrow a copy →</a>` : `<a class="btn btn-primary" href="#/login">Sign in to borrow →</a>`}
     </div>
+    ${feedback.length ? `
     <h3 style="margin-top:28px">Member feedback</h3>
-    ${feedback.length
-      ? feedback.map((f)=>`<div class="card-flat" style="margin-bottom:10px"><p style="margin:0">${esc(f.comment)}</p><p class="small muted" style="margin:6px 0 0">— ${esc(f.userId?.fullName||"A family member")}, ${fmtDate(String(f.createdAt).slice(0,10))}</p></div>`).join("")
-      : `<p class="muted small">No feedback yet — be the first to share a line about this one after you return it.</p>`}
+    ${feedback.map((f)=>`<div class="card-flat" style="margin-bottom:10px"><p style="margin:0">${esc(f.comment)}</p><p class="small muted" style="margin:6px 0 0">— ${esc(f.userId?.fullName||"A family member")}, ${fmtDate(String(f.createdAt).slice(0,10))}</p></div>`).join("")}
+    ` : ""}
   </div></section>`;
 };
 
@@ -466,8 +534,8 @@ Views.support = async () => {
   }, 0);
   return `
   <section class="section"><div class="wrap-narrow">
-    <div class="section-head" style="text-align:left;margin:0 0 24px"><div class="kicker">Support</div><h1>Support & Contact</h1></div>
-    <p>NeduLib is maintained by <strong>Sreekumar Nedumpally</strong>. For help with your account, a borrowing question, or to report an issue, reach out directly or use the form below.</p>
+    <div class="section-head" style="text-align:left;margin:0 0 24px"><div class="kicker">Support</div><h1>Help Improve Our Library</h1></div>
+    <p>NeduLib is maintained by <strong>Sreekumar Nedumpally</strong>. Spotted something wrong with an item, have an idea for the catalogue, or just need a hand with your account? Reach out directly or use the form below — every note helps make the family library better.</p>
     <p class="card-flat" style="display:inline-block">📧 <a href="mailto:sreenedumpally@gmail.com">sreenedumpally@gmail.com</a></p>
     <form id="contact-form" style="max-width:480px;margin-top:24px">
       <div class="form-group"><label>Your name</label><input type="text" name="name" required></div>
@@ -478,42 +546,49 @@ Views.support = async () => {
   </div></section>`;
 };
 
-/** A short, public suggestion form — reachable from the footer link on every page, or by scanning the
- *  QR code next to it. Deliberately minimal: name, home/location, and one suggestion (min 10 words). */
+/** Quick Book Review — reachable from the footer link on every page, or by scanning the QR code next to
+ *  it. Signed-in members only (see the /feedback route registration): pick one of your own returned
+ *  loans that doesn't have a review yet, and leave a line about it. Backed entirely by the existing
+ *  GET /api/loans/mine + POST /api/loans/:id/feedback endpoints — those already enforce that the loan is
+ *  yours, is returned, and hasn't been reviewed before. */
 Views.feedbackForm = async () => {
+  let loans = [];
+  try { const r = await Api.get('/api/loans/mine'); loans = r.loans || []; } catch (e) {}
+  const reviewable = loans.filter((l) => l.status === 'returned' && !l.feedbackGiven);
   setTimeout(() => {
-    const form = document.getElementById('site-feedback-form');
+    const form = document.getElementById('book-review-form');
     if (!form) return;
     form.addEventListener('submit', async function (e) {
       e.preventDefault();
       const f = new FormData(this);
-      const suggestion = (f.get('suggestion') || '').trim();
-      const wordCount = (suggestion.match(/\S+/g) || []).length;
-      if (wordCount < 10) return Toast.error(`Please write at least 10 words (currently ${wordCount}).`);
+      const loanId = f.get('loanId');
+      const comment = (f.get('comment') || '').trim();
+      if (!loanId) return Toast.error('Please choose which item you are reviewing.');
+      if (!comment) return Toast.error('Please write at least a line about it.');
       try {
-        await Api.post('/api/site-feedback', { name: f.get('name'), homeId: f.get('homeId') || null, suggestion });
+        await Api.post(`/api/loans/${loanId}/feedback`, { comment });
         location.hash = '#/feedback-received';
       } catch (err) { Toast.error(friendlyError(err)); }
     });
   }, 0);
   return `
   <section class="section"><div class="wrap-narrow">
-    <div class="section-head" style="text-align:left;margin:0 0 24px"><div class="kicker">Feedback</div><h1>Share a suggestion</h1>
-      <p class="muted">Just a few quick questions — who you are, which family home you're connected to, and one suggestion for NeduLib.</p></div>
-    <form id="site-feedback-form" class="card" style="max-width:480px">
-      <div class="form-group"><label>Your name</label><input type="text" name="name" required></div>
-      <div class="form-group"><label>Home / location</label>
-        <select name="homeId"><option value="">— Not sure / none —</option>${State.homes.map((h) => `<option value="${h._id}">${esc(h.name)}</option>`).join("")}</select></div>
-      <div class="form-group"><label>Your suggestion (minimum 10 words)</label><textarea name="suggestion" rows="4" required placeholder="What would make NeduLib more useful for you?"></textarea></div>
-      <button class="btn btn-primary btn-block" type="submit">Submit feedback</button>
-    </form>
+    <div class="section-head" style="text-align:left;margin:0 0 24px"><div class="kicker">Quick Book Review</div><h1>Quick Book Review</h1>
+      <p class="muted">Choose one of the items you've borrowed and share a quick line about it, for other family members browsing the collection.</p></div>
+    ${reviewable.length ? `
+    <form id="book-review-form" class="card" style="max-width:480px">
+      <div class="form-group"><label>Which item would you like to review?</label>
+        <select name="loanId" required><option value="">— Choose —</option>${reviewable.map((l) => `<option value="${l._id}">${esc(l.itemId?.title || "Untitled")} (${esc(l.copyId)}) — returned ${fmtDate(l.returnedDate)}</option>`).join("")}</select></div>
+      <div class="form-group"><label>Your review</label><textarea name="comment" rows="4" required placeholder="What did you think of it?"></textarea></div>
+      <button class="btn btn-primary btn-block" type="submit">Submit review</button>
+    </form>` : `<div class="empty-state">You don't have any returned items waiting for a review yet. Once you return something you've borrowed, it'll show up here.</div>`}
   </div></section>`;
 };
 
 Views.feedbackReceived = async () => `
   <div class="auth-shell"><div class="auth-card text-center">
     <h2>Thank you!</h2>
-    <p class="muted">Your feedback has been received — we read every note, and it genuinely helps.</p>
+    <p class="muted">Your review has been saved — other family members browsing this item will be able to see it.</p>
     <a class="btn btn-primary" href="#/">Return home</a>
   </div></div>`;
 
@@ -573,6 +648,9 @@ Views.login = async () => {
       try {
         const r = await Api.post('/api/auth/login', { mobile:f.get('mobile'), password:f.get('password') });
         State.user = r.user; Toast.ok('Welcome back, ' + r.user.fullName.split(' ')[0] + '.');
+        // Library-home phone numbers become visible once signed in (see GET /api/homes) — refetch now so
+        // the Library Homes / About pages show them without needing a full page reload.
+        try { const hr = await Api.get('/api/homes'); State.homes = hr.homes; } catch (e) {}
         location.hash = isAdmin() ? '#/admin' : '#/dashboard';
       } catch (err) { Toast.error(friendlyError(err)); }
     });
@@ -1668,7 +1746,7 @@ Router.add("/homes", Views.homes);
 Router.add("/collection", Views.collection);
 Router.add("/item/:id", Views.itemDetail);
 Router.add("/support", Views.support);
-Router.add("/feedback", Views.feedbackForm);
+Router.add("/feedback", Views.feedbackForm, { requireAuth: true });
 Router.add("/feedback-received", Views.feedbackReceived);
 Router.add("/c/:code", Views.resolveCode);
 
