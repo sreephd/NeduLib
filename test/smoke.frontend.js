@@ -25,6 +25,10 @@ const COPY = { _id: 'KPM00001', itemId: ITEM_ID, homeId: HOME_ID, status: 'avail
 const MEMBER_USER = { id: USER_ID, _id: USER_ID, fullName: 'Test Member', mobile: '+919876543210', email: 't@example.com', role: 'user', status: 'active', libraryUserNumber: 'NEDU_0001', activeLoanCount: 1, homeId: HOME_ID };
 const ADMIN_USER = { id: USER_ID, _id: USER_ID, fullName: 'Admin Person', mobile: '+919876500000', email: 'admin@example.com', role: 'admin', status: 'active', libraryUserNumber: 'NEDU_0002', activeLoanCount: 0 };
 const LOAN = { _id: LOAN_ID, copyId: 'KPM00001', itemId: { _id: ITEM_ID, title: ITEM.title, itemType: 'book' }, userId: { _id: USER_ID, fullName: 'Test Member', libraryUserNumber: 'NEDU_0001', mobile: '+919876543210' }, status: 'active', issuedDate: '2026-11-01', dueDate: '2026-12-01', renewalCount: 0 };
+// A second, already-returned loan with no review yet — exercises the Quick Book Review dropdown
+// (GET /api/loans/mine -> status:'returned' && !feedbackGiven is what Views.feedbackForm filters on).
+const LOAN2_ID = '64b000000000000000000008';
+const LOAN2 = { _id: LOAN2_ID, copyId: 'KPM00002', itemId: { _id: ITEM_ID, title: ITEM.title, itemType: 'book' }, userId: { _id: USER_ID, fullName: 'Test Member', libraryUserNumber: 'NEDU_0001', mobile: '+919876543210' }, status: 'returned', feedbackGiven: false, issuedDate: '2026-10-01', dueDate: '2026-10-31', returnedDate: '2026-10-29', renewalCount: 0 };
 const FINE = { _id: FINE_ID, userId: { _id: USER_ID, fullName: 'Test Member', libraryUserNumber: 'NEDU_0001' }, daysOverdue: 3, ratePerDay: 5, amount: 15, status: 'unpaid', createdAt: new Date().toISOString() };
 const PAYMENT = { _id: PAYMENT_ID, userId: { _id: USER_ID, fullName: 'Test Member' }, amount: 15, method: 'upi', status: 'awaiting_confirmation', reference: 'UTR123' };
 
@@ -41,7 +45,8 @@ function fixtureFor(method, url) {
   if (match('/api/items') && method === 'GET') return { item: ITEM, copies: [{ ...COPY, homeId: HOME }] };
   if (p.startsWith('/api/copies/') && method === 'GET') return { copy: COPY, item: ITEM, home: HOME };
   if (p === '/api/copies' && method === 'GET') return { copies: [{ ...COPY, itemId: ITEM, homeId: HOME }] };
-  if (p === '/api/loans/mine') return { loans: [LOAN] };
+  if (p === '/api/loans/mine') return { loans: [LOAN, LOAN2] };
+  if (p.startsWith('/api/loans/') && p.endsWith('/feedback') && method === 'POST') return { ok: true };
   if (p === '/api/loans' && method === 'GET') return { loans: [LOAN], today: '2026-11-30' };
   if (p === '/api/fines/mine') return { fines: [FINE] };
   if (p === '/api/fines' && method === 'GET') return { fines: [FINE] };
@@ -130,7 +135,7 @@ async function run() {
   const publicPages = ['/', '/about', '/how-it-works', '/homes', '/collection', `/item/${ITEM_ID}`, '/support', '/login', '/register', '/forgot-password', '/setup'];
   for (const hash of publicPages) await checkPage('public', hash, { asAdmin: null });
 
-  const memberPages = ['/dashboard', '/scan', '/my-books', '/fines', '/profile'];
+  const memberPages = ['/dashboard', '/scan', '/my-books', '/fines', '/profile', '/feedback'];
   for (const hash of memberPages) await checkPage('member', hash, { asAdmin: false });
 
   const adminPages = [
@@ -150,7 +155,7 @@ async function run() {
      These checks click Submit for real and assert (a) the matching API endpoint was actually called,
      and (b) the browser did not perform a native navigation (which would leak the field values,
      passwords included, into the URL as a query string). */
-  async function checkFormSubmits(label, hash, { asAdmin = null, fill = {}, checkboxes = [], submitSelector = 'button[type="submit"]', apiPathSubstring }) {
+  async function checkFormSubmits(label, hash, { asAdmin = null, fill = {}, selects = {}, checkboxes = [], submitSelector = 'button[type="submit"]', apiPathSubstring }) {
     global.__asAdmin = asAdmin;
     const context = await browser.newContext();
     const page = await context.newPage();
@@ -166,6 +171,9 @@ async function run() {
     await page.waitForTimeout(300);
     for (const [name, value] of Object.entries(fill)) {
       await page.fill(`[name="${name}"]`, value).catch(() => {});
+    }
+    for (const [name, value] of Object.entries(selects)) {
+      await page.selectOption(`[name="${name}"]`, value).catch(() => {});
     }
     for (const name of checkboxes) {
       await page.check(`[name="${name}"]`).catch(() => {});
@@ -185,10 +193,11 @@ async function run() {
 
   const formChecks = [
     { label: 'public', hash: '/login', fill: { mobile: '9876543210', password: 'testpass123' }, apiPathSubstring: '/api/auth/login' },
-    { label: 'public', hash: '/register', fill: { fullName: 'Test User', mobile: '9876543211', email: 't2@example.com', password: 'testpass123', confirmPassword: 'testpass123' }, checkboxes: ['consent'], apiPathSubstring: '/api/auth/register' },
+    { label: 'public', hash: '/register', fill: { fullName: 'Test User', mobile: '9876543211', email: 't2@example.com', address: '12 Test Lane', password: 'testpass123', confirmPassword: 'testpass123' }, selects: { homeId: HOME_ID }, checkboxes: ['consent'], apiPathSubstring: '/api/auth/register' },
     { label: 'public', hash: '/forgot-password', fill: { mobile: '9876543210' }, apiPathSubstring: '/api/auth/forgot-password' },
     { label: 'public', hash: '/setup', fill: { setupToken: 'x', fullName: 'Admin', mobile: '9876543212', email: 'a@example.com', password: 'testpass123', confirmPassword: 'testpass123' }, apiPathSubstring: '/api/auth/bootstrap-admin' },
     { label: 'public', hash: '/support', fill: { name: 'Test', email: 't3@example.com', message: 'hello' }, apiPathSubstring: '/api/contact' },
+    { label: 'member', hash: '/feedback', asAdmin: false, fill: { comment: 'Really enjoyed this one, well worth the read.' }, selects: { loanId: LOAN2_ID }, apiPathSubstring: `/api/loans/${LOAN2_ID}/feedback` },
   ];
   for (const c of formChecks) await checkFormSubmits(c.label, c.hash, c);
 
