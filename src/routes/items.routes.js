@@ -52,9 +52,10 @@ router.get('/:id', async (req, res, next) => {
 
 router.post('/', requireAuth, requireAdmin, async (req, res, next) => {
   try {
-    const { itemType, title } = req.body || {};
+    const { itemType, title, isbn } = req.body || {};
     if (!itemType) throw Errors.badRequest('Please choose an item type.');
     if (!title || !title.trim()) throw Errors.badRequest('Please enter a title.');
+    if (itemType === 'book' && (!isbn || !String(isbn).trim())) throw Errors.badRequest('Please enter an ISBN for a book, or fetch/enter its details, before saving.');
     const item = await inventoryService.createItem(req.user, req.body);
     res.status(201).json({ item });
   } catch (err) { next(err); }
