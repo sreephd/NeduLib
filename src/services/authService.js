@@ -20,6 +20,8 @@ async function register({ fullName, mobile, email, password, confirmPassword, ad
   const normMobile = normalizeMobile(mobile);
   if (!normMobile) throw Errors.badRequest('Please enter a valid mobile number.');
   if (!email || !validator.isEmail(email)) throw Errors.badRequest('Please enter a valid email address.');
+  if (!address || !address.trim()) throw Errors.badRequest('Please enter your address.');
+  if (!homeId) throw Errors.badRequest('Please choose your family/home association.');
   if (password !== confirmPassword) throw Errors.badRequest('Passwords do not match.');
   const problems = passwordProblems(password);
   if (problems.length) throw Errors.badRequest(`Password must have ${problems.join(', ')}.`);
