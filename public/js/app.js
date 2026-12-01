@@ -61,6 +61,19 @@ function fmtDate(ymd) {
 }
 function fmtDateTime(iso) { return iso ? new Date(iso).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" }) : "—"; }
 const TYPE_LABEL = { book: "Book", cd: "CD", dvd: "DVD", cassette: "Audio cassette", other: "Other media" };
+const LANGUAGE_OPTIONS = ["English", "Hindi", "Malayalam", "Tamil", "Kannada", "Telugu", "Marathi", "Bengali", "Gujarati", "Punjabi", "Urdu", "Sanskrit", "Other"];
+
+/** Builds a password field with a show/hide eye-icon toggle. Used everywhere a password is entered
+ *  (register, login, reset, first-admin-setup) instead of a bare <input type="password">. */
+function pwInput(name, { label, required = true, minlength, autocomplete } = {}) {
+  return `<div class="form-group">
+    <label>${esc(label)}</label>
+    <div class="password-wrap">
+      <input type="password" name="${esc(name)}" ${required ? "required" : ""} ${minlength ? `minlength="${minlength}"` : ""} ${autocomplete ? `autocomplete="${esc(autocomplete)}"` : ""}>
+      <button type="button" class="pw-toggle" aria-label="Show password" tabindex="-1">👁</button>
+    </div>
+  </div>`;
+}
 
 const Toast = {
   push(msg, kind) {
@@ -77,12 +90,15 @@ const Toast = {
 function friendlyError(err) { return (err && err.message) || "Something went wrong. Please try again."; }
 
 const Modal = {
-  open(innerHtml) {
+  open(innerHtml, { wide = false } = {}) {
     const root = document.getElementById("modal-root");
-    root.innerHTML = `<div class="modal-overlay" id="modal-overlay"><div class="modal">${innerHtml}</div></div>`;
+    root.innerHTML = `<div class="modal-overlay" id="modal-overlay"><div class="modal${wide ? " modal-wide" : ""}">${innerHtml}</div></div>`;
     document.getElementById("modal-overlay").addEventListener("mousedown", (e) => { if (e.target.id === "modal-overlay") Modal.close(); });
   },
-  close() { document.getElementById("modal-root").innerHTML = ""; },
+  close() {
+    if (window._tourViewer) { try { window._tourViewer.destroy(); } catch (e) {} window._tourViewer = null; }
+    document.getElementById("modal-root").innerHTML = "";
+  },
 };
 function confirmDialog(message, { confirmLabel = "Confirm", danger = false } = {}) {
   return new Promise((resolve) => {
@@ -147,6 +163,19 @@ async function boot() {
   Router.resolve();
 }
 document.addEventListener("DOMContentLoaded", boot);
+
+// Single delegated handler for every password show/hide toggle button on the site (.pw-toggle), so
+// new password fields work automatically without any per-view wiring.
+document.addEventListener("click", (e) => {
+  const btn = e.target.closest(".pw-toggle");
+  if (!btn) return;
+  const input = btn.previousElementSibling;
+  if (!input || input.tagName !== "INPUT") return;
+  const show = input.type === "password";
+  input.type = show ? "text" : "password";
+  btn.textContent = show ? "🙈" : "👁";
+  btn.setAttribute("aria-label", show ? "Hide password" : "Show password");
+});
 
 /* ---------------------------------------------------------------------------------------------------
    5. UI SHELL — header/nav/footer wrap every page; the app-shell (sidebar) wraps dashboard pages.
@@ -289,9 +318,39 @@ function homeBlockHtml(h) {
         ${h.contact ? `<dt>Contact</dt><dd>${esc(h.contact)}</dd>` : ""}
       </dl>
       ${h.description ? `<p class="small muted" style="margin-top:8px">${esc(h.description)}</p>` : ""}
-      <a class="small" href="#/collection?homeId=${h._id}">Browse this home's collection →</a>
+      <div style="margin-top:8px;display:flex;gap:14px;flex-wrap:wrap;align-items:center">
+        <a class="small" href="#/collection?homeId=${h._id}">Browse this home's collection →</a>
+        ${h.tourImages && h.tourImages.length ? `<button type="button" class="small" style="background:none;border:none;padding:0;color:var(--green);font-weight:600;cursor:pointer;text-decoration:underline" onclick="openTourModal('${h._id}')">360° Tour →</button>` : ""}
+      </div>
     </div></div>`;
 }
+
+/** 360° virtual tour viewer (Pannellum) for a home's tourImages — opened from the Library Homes
+ *  listing on the homepage and on #/homes/#/about. Equirectangular photos only; admin-managed via
+ *  the Edit Home modal. */
+window.openTourModal = (homeId) => {
+  const home = State.homes.find((h) => h._id === homeId);
+  const images = (home && home.tourImages) || [];
+  if (!images.length) return Toast.error("No 360° tour has been added for this home yet.");
+  Modal.open(`
+    <div class="modal-head"><h3 style="margin:0">360° Tour — ${esc(home.name)}</h3><button class="btn btn-ghost btn-sm" onclick="Modal.close()">✕</button></div>
+    <div class="modal-body" style="padding:0">
+      <div id="tour-pano" class="tour-pano"></div>
+      ${images.length > 1 ? `<div class="toolbar" style="padding:12px 16px 0">${images.map((_, i) => `<button class="btn btn-sm btn-outline" onclick="switchTourImage(${i})">View ${i + 1}</button>`).join("")}</div>` : ""}
+    </div>
+    <div class="modal-foot"><p class="small muted" style="margin:0">Drag to look around · scroll or pinch to zoom.</p></div>`, { wide: true });
+  window._tourImages = images;
+  window.switchTourImage(0);
+};
+window.switchTourImage = (i) => {
+  const images = window._tourImages || [];
+  const url = images[i];
+  if (!url || !window.pannellum) return;
+  if (window._tourViewer) { try { window._tourViewer.destroy(); } catch (e) {} }
+  window._tourViewer = window.pannellum.viewer("tour-pano", {
+    type: "equirectangular", panorama: url, autoLoad: true, showControls: true, compass: false,
+  });
+};
 
 Views.about = async () => `
   <section class="section"><div class="wrap-narrow">
@@ -382,7 +441,7 @@ Views.itemDetail = async ({ id }) => {
     ${Object.entries(homeGroups).map(([home, cs]) => `
       <div class="card-flat" style="margin-bottom:10px">
         <strong>${esc(home)}</strong> — ${cs.filter(c=>c.status==="available").length} of ${cs.length} available
-        <div class="small muted" style="margin-top:6px">${cs.map(c=>`<span class="badge ${c.status==='available'?'badge-green':'badge-gray'}" style="margin-right:6px">${c._id}: ${c.status}</span>`).join("")}</div>
+        <div class="small muted" style="margin-top:6px">${cs.map(c=>`<span class="badge ${c.status==='available'?'badge-green':'badge-gray'}" style="margin-right:6px">${c._id}: ${c.status}${c.shelfLocation?` · Shelf ${esc(c.shelfLocation)}`:""}</span>`).join("")}</div>
       </div>`).join("") || `<p class="muted">No physical copies catalogued yet.</p>`}
     <div style="margin-top:24px">
       ${State.user ? `<a class="btn btn-primary" href="#/scan">Scan & Borrow a copy →</a>` : `<a class="btn btn-primary" href="#/login">Sign in to borrow →</a>`}
@@ -485,11 +544,11 @@ Views.register = async () => {
       <div class="form-group"><label>Full name</label><input type="text" name="fullName" required></div>
       <div class="form-group"><label>Mobile number</label><input type="tel" name="mobile" placeholder="98765 43210" required></div>
       <div class="form-group"><label>Email address</label><input type="email" name="email" required></div>
-      <div class="form-group"><label>Home / family association (optional)</label>
-        <select name="homeId"><option value="">— Not sure / none —</option>${State.homes.map((h)=>`<option value="${h._id}">${esc(h.name)}</option>`).join("")}</select></div>
-      <div class="form-group"><label>Address (optional)</label><input type="text" name="address"></div>
-      <div class="form-group"><label>Password</label><input type="password" name="password" required minlength="8"></div>
-      <div class="form-group"><label>Confirm password</label><input type="password" name="confirmPassword" required minlength="8"></div>
+      <div class="form-group"><label>Home / family association</label>
+        <select name="homeId" required><option value="">— Choose —</option>${State.homes.map((h)=>`<option value="${h._id}">${esc(h.name)}</option>`).join("")}</select></div>
+      <div class="form-group"><label>Address</label><input type="text" name="address" required></div>
+      ${pwInput("password", { label: "Password", minlength: 8, autocomplete: "new-password" })}
+      ${pwInput("confirmPassword", { label: "Confirm password", minlength: 8, autocomplete: "new-password" })}
       <div class="form-group checkbox-row"><input type="checkbox" name="consent" id="consent" required><label for="consent" style="margin:0">I agree to the library's borrowing rules (${State.policy?.rulesText || "up to 3 items, 30-day loans"}).</label></div>
       <button class="btn btn-primary btn-block btn-lg" type="submit">Submit registration</button>
     </form>
@@ -523,7 +582,7 @@ Views.login = async () => {
     <h2 style="text-align:center">Sign in</h2>
     <form id="login-form">
       <div class="form-group"><label>Mobile number</label><input type="tel" name="mobile" required></div>
-      <div class="form-group"><label>Password</label><input type="password" name="password" required></div>
+      ${pwInput("password", { label: "Password", autocomplete: "current-password" })}
       <button class="btn btn-primary btn-block btn-lg" type="submit">Sign in</button>
     </form>
     <p class="small" style="text-align:center;margin-top:14px"><a href="#/forgot-password">Forgot your password?</a></p>
@@ -569,8 +628,8 @@ Views.resetPassword = async () => {
     <h2 style="text-align:center">Set a new password</h2>
     <form id="reset-form">
       <input type="hidden" name="token" value="${esc(token)}"><input type="hidden" name="mobile" value="${esc(mobile)}">
-      <div class="form-group"><label>New password</label><input type="password" name="password" required minlength="8"></div>
-      <div class="form-group"><label>Confirm new password</label><input type="password" name="confirmPassword" required minlength="8"></div>
+      ${pwInput("password", { label: "New password", minlength: 8, autocomplete: "new-password" })}
+      ${pwInput("confirmPassword", { label: "Confirm new password", minlength: 8, autocomplete: "new-password" })}
       <button class="btn btn-primary btn-block" type="submit">Update password</button>
     </form>
   </div></div>`;
@@ -602,12 +661,12 @@ Views.firstAdminSetup = async () => {
     <h2 style="text-align:center">Create the first administrator</h2>
     <p class="muted small" style="text-align:center">This runs once, before anyone else can sign in. Enter the setup key you set as <code>SETUP_TOKEN</code> on your hosting provider.</p>
     <form id="bootstrap-form">
-      <div class="form-group"><label>Setup key</label><input type="password" name="setupToken" required></div>
+      ${pwInput("setupToken", { label: "Setup key" })}
       <div class="form-group"><label>Your full name</label><input type="text" name="fullName" required></div>
       <div class="form-group"><label>Mobile number</label><input type="tel" name="mobile" required></div>
       <div class="form-group"><label>Email address</label><input type="email" name="email" required></div>
-      <div class="form-group"><label>Password</label><input type="password" name="password" required minlength="8"></div>
-      <div class="form-group"><label>Confirm password</label><input type="password" name="confirmPassword" required minlength="8"></div>
+      ${pwInput("password", { label: "Password", minlength: 8, autocomplete: "new-password" })}
+      ${pwInput("confirmPassword", { label: "Confirm password", minlength: 8, autocomplete: "new-password" })}
       <button class="btn btn-primary btn-block btn-lg" type="submit">Create administrator account</button>
     </form>
   </div></div>`;
@@ -699,6 +758,7 @@ const Sticker = {
       <div class="lib">Nedumpally Family Library</div>
       <div class="qr-slot" style="margin:2px auto;width:132px;height:132px"></div>
       <div class="code">${esc(code)}</div>
+      ${meta.shelfLocation ? `<div class="shelf">Shelf: ${esc(meta.shelfLocation)}</div>` : ""}
       <div class="small" style="font-weight:600;margin-top:2px">${esc((meta.title || "").slice(0, 34))}</div>
       <div class="tag">Please return to the Nedumpally family library</div>
       <div class="pattern bottom"></div>
@@ -713,6 +773,7 @@ const Sticker = {
       <div class="lib">Nedumpally Family Library</div>
       <img src="${qrDataUrl}" width="132" height="132" style="margin:2px auto;display:block">
       <div class="code">${esc(code)}</div>
+      ${meta.shelfLocation ? `<div class="shelf">Shelf: ${esc(meta.shelfLocation)}</div>` : ""}
       <div class="small" style="font-weight:600;margin-top:2px">${esc((meta.title || "").slice(0, 34))}</div>
       <div class="tag">Please return to the Nedumpally family library</div>
       <div class="pattern bottom"></div>
@@ -732,7 +793,8 @@ const Sticker = {
   /** Renders the full bordered label (pattern, home name, QR, code, title, tag) as one flat PNG —
    *  used for "Download PNG" so the file people save matches what gets printed, not a bare QR. */
   async labelCanvasDataUrl(code, meta) {
-    const scale = 3, W = 300, H = 380;
+    const hasShelf = !!meta.shelfLocation;
+    const scale = 3, W = 300, H = hasShelf ? 396 : 380;
     const canvas = document.createElement("canvas");
     canvas.width = W * scale; canvas.height = H * scale;
     const ctx = canvas.getContext("2d");
@@ -754,43 +816,102 @@ const Sticker = {
     ctx.drawImage(qrImg, W / 2 - qrSize / 2, 70, qrSize, qrSize);
     ctx.fillStyle = "#1c2420"; ctx.font = "bold 13px ui-monospace, monospace";
     ctx.fillText(code, W / 2, 70 + qrSize + 20);
-    ctx.font = "bold 12px Georgia, serif";
-    ctx.fillText((meta.title || "").slice(0, 34), W / 2, 70 + qrSize + 38);
+    let nextY = 70 + qrSize + 20;
+    if (hasShelf) { nextY += 16; ctx.fillStyle = "#b8862f"; ctx.font = "bold 11px Georgia, serif"; ctx.fillText(`Shelf: ${meta.shelfLocation}`, W / 2, nextY); }
+    nextY += 18;
+    ctx.fillStyle = "#1c2420"; ctx.font = "bold 12px Georgia, serif";
+    ctx.fillText((meta.title || "").slice(0, 34), W / 2, nextY);
     ctx.fillStyle = "#8b9089"; ctx.font = "8px Georgia, serif";
     ctx.fillText("Please return to the Nedumpally family library", W / 2, H - 16);
     return canvas.toDataURL("image/png");
   },
-  async printCodes(list) {
+  /** Narrow single-column label for a 58mm thermal label/receipt printer (e.g. Posiflow PSF20) —
+   *  used as an alternative to the A4 cut-sheet grid when printing or saving one copy's QR label. */
+  thermalTileHtml(code, meta, qrDataUrl) {
+    return `<div class="sticker-thermal">
+      <div class="t-home">${esc(meta.homeName)}</div>
+      <div class="t-lib">Nedumpally Family Library</div>
+      <img src="${qrDataUrl}" class="t-qr">
+      <div class="t-code">${esc(code)}</div>
+      ${meta.shelfLocation ? `<div class="t-shelf">Shelf: ${esc(meta.shelfLocation)}</div>` : ""}
+      <div class="t-title">${esc((meta.title || "").slice(0, 40))}</div>
+      <div class="t-tag">Please return to the Nedumpally family library</div>
+    </div>`;
+  },
+  /** Thermal-roll equivalent of labelCanvasDataUrl — a tall, narrow (58mm-proportioned) PNG so the
+   *  saved image prints correctly from a phone/label app on a 58mm thermal printer. */
+  async thermalLabelCanvasDataUrl(code, meta) {
+    const hasShelf = !!meta.shelfLocation;
+    const scale = 2, W = 464, H = hasShelf ? 630 : 590; // ~58mm-wide proportions
+    const canvas = document.createElement("canvas");
+    canvas.width = W * scale; canvas.height = H * scale;
+    const ctx = canvas.getContext("2d");
+    ctx.scale(scale, scale);
+    ctx.fillStyle = "#ffffff"; ctx.fillRect(0, 0, W, H);
+    ctx.textAlign = "center"; ctx.fillStyle = "#000";
+    ctx.font = "bold 15px Georgia, serif"; ctx.fillText((meta.homeName || "").toUpperCase(), W / 2, 26);
+    ctx.font = "bold 19px Georgia, serif"; ctx.fillText("Nedumpally Family Library", W / 2, 52);
+    const qrImg = await loadImageEl(await Sticker.qrDataUrl(code, 320));
+    const qrSize = 300;
+    ctx.drawImage(qrImg, W / 2 - qrSize / 2, 64, qrSize, qrSize);
+    let y = 64 + qrSize + 30;
+    ctx.font = "bold 18px ui-monospace, monospace"; ctx.fillText(code, W / 2, y);
+    if (hasShelf) { y += 26; ctx.font = "bold 15px Georgia, serif"; ctx.fillText(`Shelf: ${meta.shelfLocation}`, W / 2, y); }
+    y += 26; ctx.font = "bold 16px Georgia, serif"; ctx.fillText((meta.title || "").slice(0, 40), W / 2, y);
+    y += 24; ctx.font = "11px Georgia, serif"; ctx.fillText("Please return to the Nedumpally family library", W / 2, y);
+    return canvas.toDataURL("image/png");
+  },
+  /** opts.thermal selects a single-column 58mm label layout (one label per printed page, sized for
+   *  a 58mm thermal label/receipt printer) instead of the default A4 cut-sheet grid. */
+  async printCodes(list, { thermal = false } = {}) {
     Toast.ok(`Preparing ${list.length} label(s) for printing…`);
-    const tiles = await Promise.all(list.map(async (m) => this.tileHtml(m.code, m, await this.qrDataUrl(m.code))));
     let area = document.getElementById("print-area");
-    area.innerHTML = `<div class="print-sheet">
-      <p class="print-caption">Cut along the dashed border and paste inside the front cover.</p>
-      <div class="sticker-sheet">${tiles.join("")}</div></div>`;
-    // Size the printed page to the sticker grid itself (not a full A4/Letter sheet), so printing
-    // one or two labels doesn't leave most of the page blank.
-    const cols = Math.min(3, list.length) || 1;
-    const rows = Math.ceil(list.length / cols) || 1;
-    const pageW = cols * 72 + 10, pageH = rows * 102 + 18; // mm — tuned to the 260px sticker + gaps/caption
     let pageStyle = document.getElementById("print-page-size");
     if (!pageStyle) { pageStyle = document.createElement("style"); pageStyle.id = "print-page-size"; document.head.appendChild(pageStyle); }
-    pageStyle.textContent = `@page { size: ${pageW}mm ${pageH}mm; margin: 5mm; }`;
+    if (thermal) {
+      const tiles = await Promise.all(list.map(async (m) => this.thermalTileHtml(m.code, m, await this.qrDataUrl(m.code, 300))));
+      area.innerHTML = `<div class="print-sheet thermal-sheet">${tiles.join("")}</div>`;
+      // A 58mm-wide page with no fixed height — the printer's continuous roll feeds exactly as
+      // much paper as each label needs, rather than wasting blank paper on a boxed page size.
+      pageStyle.textContent = `@page { size: 58mm auto; margin: 2mm; }`;
+    } else {
+      const tiles = await Promise.all(list.map(async (m) => this.tileHtml(m.code, m, await this.qrDataUrl(m.code))));
+      area.innerHTML = `<div class="print-sheet">
+        <p class="print-caption">Cut along the dashed border and paste inside the front cover.</p>
+        <div class="sticker-sheet">${tiles.join("")}</div></div>`;
+      // Size the printed page to the sticker grid itself (not a full A4/Letter sheet), so printing
+      // one or two labels doesn't leave most of the page blank.
+      const cols = Math.min(3, list.length) || 1;
+      const rows = Math.ceil(list.length / cols) || 1;
+      const pageW = cols * 72 + 10, pageH = rows * 102 + 18; // mm — tuned to the 260px sticker + gaps/caption
+      pageStyle.textContent = `@page { size: ${pageW}mm ${pageH}mm; margin: 5mm; }`;
+    }
     await new Promise((r) => setTimeout(r, 120));
     window.print();
     if (list.length) { try { await Api.post("/api/copies/mark-printed", { codes: list.map((m) => m.code) }); } catch (e) {} }
   },
-  async previewModal(code, item, home) {
+  async previewModal(code, item, home, shelfLocation) {
     Modal.open(`
       <div class="modal-head"><h3 style="margin:0">QR label — ${esc(code)}</h3><button class="btn btn-ghost btn-sm" onclick="Modal.close()">✕</button></div>
       <div class="modal-body text-center" id="qr-preview-body"></div>
+      <div class="form-group" style="max-width:280px;margin:0 auto;text-align:left">
+        <label>Label size</label>
+        <select id="qr-label-size">
+          <option value="sheet">Standard (A4 cut-sheet, multiple per page)</option>
+          <option value="thermal">Thermal label printer (58mm roll, e.g. Posiflow PSF20)</option>
+        </select>
+      </div>
       <div class="modal-foot"><button class="btn btn-outline" id="qr-download">Download PNG</button><button class="btn btn-primary" id="qr-print">Print sticker</button></div>`);
-    await Sticker.renderInto("qr-preview-body", code, { homeName: home.name, title: item.title });
+    const meta = { homeName: home.name, title: item.title, shelfLocation };
+    await Sticker.renderInto("qr-preview-body", code, meta);
     document.getElementById("qr-preview-body").insertAdjacentHTML("beforeend", `<p class="small muted" style="margin-top:12px">Resolves to: <span class="mono">${location.origin}/#/c/${code}</span></p>`);
+    const sizeSel = document.getElementById("qr-label-size");
     document.getElementById("qr-download").onclick = async () => {
-      const url = await Sticker.labelCanvasDataUrl(code, { homeName: home.name, title: item.title });
-      const a = document.createElement("a"); a.href = url; a.download = `nedulib-${code}.png`; a.click();
+      const thermal = sizeSel.value === "thermal";
+      const url = thermal ? await Sticker.thermalLabelCanvasDataUrl(code, meta) : await Sticker.labelCanvasDataUrl(code, meta);
+      const a = document.createElement("a"); a.href = url; a.download = `nedulib-${code}${thermal ? "-58mm" : ""}.png`; a.click();
     };
-    document.getElementById("qr-print").onclick = async () => { await Sticker.printCodes([{ code, homeName: home.name, title: item.title }]); Modal.close(); };
+    document.getElementById("qr-print").onclick = async () => { await Sticker.printCodes([{ code, ...meta }], { thermal: sizeSel.value === "thermal" }); Modal.close(); };
   },
 };
 
@@ -865,11 +986,11 @@ async function onScanCode(code) {
   resultEl.innerHTML = `<div class="skeleton" style="height:160px"></div>`;
   try {
     const preview = await Api.post("/api/loans/checkout-preview", { code });
-    const { item, home, blockers, dueDate } = preview;
+    const { item, home, copy, blockers, dueDate } = preview;
     resultEl.innerHTML = `<div class="card">
       <span class="item-type-badge">${TYPE_LABEL[item.itemType] || item.itemType}</span>
       <h3 style="margin-top:8px">${esc(item.title)}</h3>
-      <p class="muted small">${esc(home.name)} · Code ${esc(code)}</p>
+      <p class="muted small">${esc(home.name)} · Code ${esc(code)}${copy && copy.shelfLocation ? ` · Shelf: <strong>${esc(copy.shelfLocation)}</strong>` : ""}</p>
       ${blockers.length ? `<p class="error-text">${blockers.map(esc).join("<br>")}</p><button class="btn btn-outline" onclick="document.getElementById('scan-result').innerHTML=''">Scan another</button>`
         : `<p>Due date if borrowed today: <strong>${fmtDate(dueDate)}</strong></p>
            <button class="btn btn-primary btn-block" onclick="confirmCheckout('${code}')">Confirm checkout</button>`}
@@ -1026,37 +1147,74 @@ Views.admin.addItem = async () => {
     <form id="add-item-form">
       <fieldset><legend>Basic information</legend>
         <div class="grid grid-2">
-          <div class="form-group"><label>Item type</label><select name="itemType" required>${Object.entries(TYPE_LABEL).map(([k,v])=>`<option value="${k}">${v}</option>`).join("")}</select></div>
-          <div class="form-group"><label>Category</label><select name="categoryId"><option value="">—</option>${State.categories.map((c)=>`<option value="${c._id}">${esc(c.name)}</option>`).join("")}</select></div>
+          <div class="form-group"><label>Item type</label><select name="itemType" id="ai-itemType" required>${Object.entries(TYPE_LABEL).map(([k,v])=>`<option value="${k}">${v}</option>`).join("")}</select></div>
+          <div class="form-group"><label>Category</label><select name="categoryId" required><option value="">— Choose —</option>${State.categories.map((c)=>`<option value="${c._id}">${esc(c.name)}</option>`).join("")}</select></div>
         </div>
         <div class="form-group"><label>Title</label><input type="text" name="title" required></div>
         <div class="grid grid-2">
-          <div class="form-group"><label>Author / Creator</label><input type="text" name="author"></div>
-          <div class="form-group"><label>ISBN / identifier</label><input type="text" name="isbn"></div>
-          <div class="form-group"><label>Publisher</label><input type="text" name="publisher"></div>
-          <div class="form-group"><label>Publication year</label><input type="number" name="publicationYear"></div>
-          <div class="form-group"><label>Edition</label><input type="text" name="edition"></div>
-          <div class="form-group"><label>Language</label><input type="text" name="language" value="English"></div>
+          <div class="form-group"><label>Author / Creator</label><input type="text" name="author" required></div>
+          <div class="form-group">
+            <label>ISBN / identifier</label>
+            <div style="display:flex;gap:8px">
+              <input type="text" name="isbn" id="ai-isbn" style="flex:1">
+              <button type="button" class="btn btn-outline btn-sm" id="ai-isbn-fetch" style="white-space:nowrap">Fetch details</button>
+            </div>
+            <p class="help-text" id="ai-isbn-status">Required for books. Enter a valid ISBN and tap "Fetch details" to auto-fill title, author, publisher, year — then review before saving.</p>
+          </div>
+          <div class="form-group"><label>Publisher</label><input type="text" name="publisher" required></div>
+          <div class="form-group"><label>Publication year</label><input type="number" name="publicationYear" required></div>
+          <div class="form-group"><label>Edition</label><input type="text" name="edition" required></div>
+          <div class="form-group"><label>Language</label><select name="language" required><option value="">— Choose —</option>${LANGUAGE_OPTIONS.map((l)=>`<option value="${l}">${l}</option>`).join("")}</select></div>
         </div>
-        <div class="form-group"><label>Description</label><textarea name="description" rows="2"></textarea></div>
-        <div class="form-group"><label>Keywords (comma-separated)</label><input type="text" name="keywords"></div>
+        <div class="form-group"><label>Description</label><textarea name="description" rows="2" required></textarea></div>
+        <div class="form-group"><label>Keywords (comma-separated)</label><input type="text" name="keywords" required></div>
       </fieldset>
       <fieldset><legend>Physical information</legend>
         <div class="grid grid-2">
-          <div class="form-group"><label>Home / library location</label><select name="homeId" required><option value="">— Choose —</option>${State.homes.map((h)=>`<option value="${h._id}">${esc(h.name)} (${h.shortCode})</option>`).join("")}</select></div>
-          <div class="form-group"><label>Number of copies</label><input type="number" name="count" value="1" min="1" max="100"></div>
-          <div class="form-group"><label>Condition</label><input type="text" name="condition" value="Good"></div>
-          <div class="form-group"><label>Acquisition date</label><input type="date" name="acquisitionDate"></div>
-          <div class="form-group"><label>Price / value (₹)</label><input type="number" name="priceValue"></div>
-          <div class="form-group"><label>Storage location / shelf</label><input type="text" name="shelfLocation"></div>
+          <div class="form-group"><label>Home / library location (optional)</label><select name="homeId" id="ai-homeId"><option value="">— Not yet assigned —</option>${State.homes.map((h)=>`<option value="${h._id}">${esc(h.name)} (${h.shortCode})</option>`).join("")}</select>
+            <p class="help-text">Leave unassigned to catalogue the title now and add physical copies to a home later.</p></div>
+          <div class="form-group"><label>Number of copies</label><input class="copy-field" type="number" name="count" value="1" min="1" max="100"></div>
+          <div class="form-group"><label>Condition</label><input class="copy-field" type="text" name="condition" value="Good"></div>
+          <div class="form-group"><label>Acquisition date</label><input class="copy-field" type="date" name="acquisitionDate"></div>
+          <div class="form-group"><label>Price / value (₹)</label><input class="copy-field" type="number" name="priceValue"></div>
+          <div class="form-group"><label>Storage location / shelf</label><input class="copy-field" type="text" name="shelfLocation"></div>
         </div>
-        <div class="form-group"><label>Remarks</label><input type="text" name="remarks"></div>
+        <div class="form-group"><label>Remarks</label><input class="copy-field" type="text" name="remarks"></div>
       </fieldset>
       <button class="btn btn-primary btn-lg" type="submit">Save item &amp; generate QR codes</button>
     </form>
   </div>`;
   setTimeout(() => {
-    document.getElementById("add-item-form").addEventListener("submit", async (e) => {
+    const form = document.getElementById("add-item-form");
+    const itemTypeSel = document.getElementById("ai-itemType");
+    const isbnInput = document.getElementById("ai-isbn");
+    const homeSel = document.getElementById("ai-homeId");
+    const copyFields = form.querySelectorAll(".copy-field");
+    function syncIsbnRequired() { isbnInput.required = itemTypeSel.value === "book"; }
+    function syncCopyRequired() { const needed = !!homeSel.value; copyFields.forEach((el) => { el.required = needed; }); }
+    itemTypeSel.addEventListener("change", syncIsbnRequired);
+    homeSel.addEventListener("change", syncCopyRequired);
+    syncIsbnRequired(); syncCopyRequired();
+
+    document.getElementById("ai-isbn-fetch").addEventListener("click", async () => {
+      const isbn = isbnInput.value.trim();
+      const statusEl = document.getElementById("ai-isbn-status");
+      if (!isbn) return Toast.error("Enter an ISBN first.");
+      const prevStatus = statusEl.textContent;
+      statusEl.textContent = "Looking up…";
+      try {
+        const { details } = await Api.get(`/api/lookup/isbn/${encodeURIComponent(isbn)}`);
+        if (details.title) form.querySelector('[name="title"]').value = details.title;
+        if (details.author) form.querySelector('[name="author"]').value = details.author;
+        if (details.publisher) form.querySelector('[name="publisher"]').value = details.publisher;
+        if (details.publicationYear) form.querySelector('[name="publicationYear"]').value = details.publicationYear;
+        if (details.description) form.querySelector('[name="description"]').value = details.description;
+        statusEl.textContent = "Details fetched — please review every field before saving.";
+        Toast.ok("Fetched bibliographic details — please double-check them.");
+      } catch (err) { statusEl.textContent = prevStatus; Toast.error(friendlyError(err)); }
+    });
+
+    form.addEventListener("submit", async (e) => {
       e.preventDefault(); const f = new FormData(e.target);
       try {
         const item = await Api.post("/api/items", {
@@ -1065,13 +1223,18 @@ Views.admin.addItem = async () => {
           edition: f.get("edition"), language: f.get("language"), categoryId: f.get("categoryId") || null,
           description: f.get("description"), keywords: (f.get("keywords")||"").split(",").map(s=>s.trim()).filter(Boolean),
         });
-        const copiesRes = await Api.post(`/api/items/${item.item._id}/copies`, {
-          homeId: f.get("homeId"), count: Number(f.get("count")) || 1, condition: f.get("condition"),
-          acquisitionDate: f.get("acquisitionDate") || null, priceValue: f.get("priceValue") ? Number(f.get("priceValue")) : null,
-          shelfLocation: f.get("shelfLocation"), remarks: f.get("remarks"),
-        });
-        Toast.ok(`"${item.item.title}" added with ${copiesRes.count} cop${copiesRes.count===1?"y":"ies"}: ${copiesRes.copies.map(c=>c._id).join(", ")}`);
-        e.target.reset();
+        let copiesRes = null;
+        if (f.get("homeId")) {
+          copiesRes = await Api.post(`/api/items/${item.item._id}/copies`, {
+            homeId: f.get("homeId"), count: Number(f.get("count")) || 1, condition: f.get("condition"),
+            acquisitionDate: f.get("acquisitionDate") || null, priceValue: f.get("priceValue") ? Number(f.get("priceValue")) : null,
+            shelfLocation: f.get("shelfLocation"), remarks: f.get("remarks"),
+          });
+        }
+        Toast.ok(copiesRes
+          ? `"${item.item.title}" added with ${copiesRes.count} cop${copiesRes.count===1?"y":"ies"}: ${copiesRes.copies.map(c=>c._id).join(", ")}`
+          : `"${item.item.title}" catalogued — add physical copies for it later from Manage Items.`);
+        e.target.reset(); syncIsbnRequired(); syncCopyRequired();
       } catch (err) { Toast.error(friendlyError(err)); }
     });
   }, 0);
@@ -1102,7 +1265,7 @@ window.openEditItemModal = async (itemId) => {
         <div class="form-group"><label>Publisher</label><input type="text" name="publisher" value="${esc(item.publisher||"")}"></div>
         <div class="form-group"><label>Publication year</label><input type="number" name="publicationYear" value="${item.publicationYear ?? ""}"></div>
         <div class="form-group"><label>Edition</label><input type="text" name="edition" value="${esc(item.edition||"")}"></div>
-        <div class="form-group"><label>Language</label><input type="text" name="language" value="${esc(item.language||"")}"></div>
+        <div class="form-group"><label>Language</label><select name="language">${LANGUAGE_OPTIONS.map((l)=>`<option value="${l}" ${item.language===l?"selected":""}>${l}</option>`).join("")}</select></div>
       </div>
       <div class="form-group"><label>Description</label><textarea name="description" rows="3">${esc(item.description||"")}</textarea></div>
       <div class="form-group"><label>Keywords (comma-separated)</label><input type="text" name="keywords" value="${esc((item.keywords||[]).join(", "))}"></div>
@@ -1129,7 +1292,13 @@ window.openEditItemModal = async (itemId) => {
 Views.admin.copies = async () => {
   const { copies } = await Api.get("/api/copies");
   const content = `
-    <div class="toolbar"><button class="btn btn-outline" id="print-selected">Print selected labels</button></div>
+    <div class="toolbar">
+      <select id="copies-label-size" style="max-width:280px">
+        <option value="sheet">Standard (A4 cut-sheet)</option>
+        <option value="thermal">Thermal label printer (58mm roll)</option>
+      </select>
+      <button class="btn btn-outline" id="print-selected">Print selected labels</button>
+    </div>
     <div class="table-wrap"><table><thead><tr><th><input type="checkbox" id="copy-select-all"></th><th>Code</th><th>Title</th><th>Home</th><th>Status</th><th>Condition</th><th></th></tr></thead><tbody>
     ${copies.map((c) => `<tr><td><input type="checkbox" class="copy-check" value="${c._id}"></td><td class="mono">${c._id}</td><td>${esc(c.itemId?.title||"—")}</td><td>${esc(c.homeId?.name||"—")}</td>
       <td><span class="badge ${c.status==='available'?'badge-green':c.status==='issued'?'badge-blue':'badge-red'}">${c.status}</span></td><td>${esc(c.condition)}</td>
@@ -1141,15 +1310,15 @@ Views.admin.copies = async () => {
       const codes = [...document.querySelectorAll(".copy-check:checked")].map((c) => c.value);
       if (!codes.length) return Toast.error("Select at least one copy first.");
       const list = await Promise.all(codes.map(async (code) => {
-        const { item, home } = await Api.get(`/api/copies/${code}`);
-        return { code, homeName: home.name, title: item.title };
+        const { copy, item, home } = await Api.get(`/api/copies/${code}`);
+        return { code, homeName: home.name, title: item.title, shelfLocation: copy.shelfLocation };
       }));
-      Sticker.printCodes(list);
+      Sticker.printCodes(list, { thermal: document.getElementById("copies-label-size").value === "thermal" });
     });
   }, 0);
   return adminShell(content, "Manage Copies");
 };
-window.previewCopyQr = async (code) => { const { item, home } = await Api.get(`/api/copies/${code}`); Sticker.previewModal(code, item, home); };
+window.previewCopyQr = async (code) => { const { copy, item, home } = await Api.get(`/api/copies/${code}`); Sticker.previewModal(code, item, home, copy.shelfLocation); };
 window.openEditCopyModal = async (code) => {
   const { copy } = await Api.get(`/api/copies/${code}`).then((d) => ({ copy: d.copy }));
   Modal.open(`<div class="modal-head"><h3 style="margin:0">Edit copy ${code}</h3><button class="btn btn-ghost btn-sm" onclick="Modal.close()">✕</button></div>
@@ -1182,7 +1351,7 @@ Views.admin.scanItem = async () => {
     const resultEl = document.getElementById("admin-scan-result");
     try {
       const { copy, item, home } = await Api.get(`/api/copies/${code}`);
-      resultEl.innerHTML = `<div class="card"><h3>${esc(item.title)}</h3><p class="muted small">${esc(home.name)} · ${code} · <span class="badge ${copy.status==='available'?'badge-green':'badge-blue'}">${copy.status}</span></p>
+      resultEl.innerHTML = `<div class="card"><h3>${esc(item.title)}</h3><p class="muted small">${esc(home.name)} · ${code} · <span class="badge ${copy.status==='available'?'badge-green':'badge-blue'}">${copy.status}</span>${copy.shelfLocation?` · Shelf: <strong>${esc(copy.shelfLocation)}</strong>`:""}</p>
         <div class="toolbar">
           ${copy.status === "available" ? `<a class="btn btn-outline" href="#/admin/inventory/copies">Manage copy</a>` : ""}
           ${copy.status === "issued" ? `<a class="btn btn-primary" href="#/admin/return">Return this item →</a>` : ""}
@@ -1229,10 +1398,14 @@ window.homeModal = (home) => {
       <div class="form-group"><label>Address</label><input type="text" name="address" value="${home?esc(home.address||""):""}"></div>
       <div class="form-group"><label>Contact</label><input type="text" name="contact" value="${home?esc(home.contact||""):""}"></div>
       <div class="form-group"><label>Description</label><textarea name="description" rows="2">${home?esc(home.description||""):""}</textarea></div>
+      <div class="form-group"><label>360° tour images (optional)</label>
+        <textarea name="tourImages" rows="3" placeholder="One equirectangular photo URL per line">${home && home.tourImages ? esc(home.tourImages.join("\n")) : ""}</textarea>
+        <p class="help-text">Paste the URL of one or more 360° (equirectangular) photos of this home, one per line. A "360° Tour" link appears automatically once at least one is added. Try the sample: ${location.origin}/images/sample-360-placeholder.svg</p></div>
     </form></div>
     <div class="modal-foot"><button class="btn btn-primary" id="home-save">Save</button></div>`);
   document.getElementById("home-save").onclick = async () => {
     const f = Object.fromEntries(new FormData(document.getElementById("home-form")));
+    f.tourImages = (f.tourImages || "").split("\n").map((s) => s.trim()).filter(Boolean);
     try {
       if (home) await Api.patch(`/api/homes/${home._id}`, f); else { const r = await Api.post("/api/homes", f); State.homes.push(r.home); }
       Toast.ok("Saved."); Modal.close();
@@ -1252,6 +1425,7 @@ Views.admin.returnItem = async () => {
       resultEl.innerHTML = `<div class="card">
         <h3>${esc(p.item.title)}</h3>
         <p class="muted small">Borrower: <strong>${esc(p.borrower.fullName)}</strong> (${esc(p.borrower.libraryUserNumber||p.borrower.mobile)})</p>
+        ${p.copy && p.copy.shelfLocation ? `<p class="small">Shelf: <strong>${esc(p.copy.shelfLocation)}</strong></p>` : ""}
         <p class="small">Issued: ${fmtDate(p.loan.issuedDate)} · Due: ${fmtDate(p.loan.dueDate)}${p.loan.renewalCount?" (renewed)":""}</p>
         ${p.daysOverdue > 0 ? `<p class="error-text">${p.daysOverdue} day(s) overdue — fine of ${money(p.fineAmount)} will be recorded.</p>` : `<p style="color:var(--green)">Returned on time — no fine.</p>`}
         <button class="btn btn-primary btn-block" onclick="confirmReturn('${code}')">Confirm return</button>
