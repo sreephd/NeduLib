@@ -5,8 +5,16 @@ const inventoryService = require('../services/inventoryService');
 const { requireAuth, requireAdmin } = require('../middleware/auth');
 const { Errors } = require('../lib/errors');
 
-router.get('/', async (_req, res, next) => {
-  try { res.json({ homes: await Home.find().sort({ name: 1 }).lean() }); } catch (err) { next(err); }
+// Public endpoint (no requireAuth — it feeds the homepage/About page before anyone signs in), but the
+// phone number on each home is private to registered members: `attachUser` runs globally, so req.user
+// is already populated here whenever a valid session cookie was sent, with no extra round trip needed.
+router.get('/', async (req, res, next) => {
+  try {
+    const homes = await Home.find().sort({ name: 1 }).lean();
+    const canSeeContact = !!(req.user && req.user.status === 'active');
+    const payload = canSeeContact ? homes : homes.map((h) => { const { contact, ...rest } = h; return rest; });
+    res.json({ homes: payload });
+  } catch (err) { next(err); }
 });
 
 router.post('/', requireAuth, requireAdmin, async (req, res, next) => {
