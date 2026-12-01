@@ -137,6 +137,10 @@ input[type=text],input[type=email],input[type=tel],input[type=password],input[ty
   width:100%;padding:10px 13px;border:1px solid var(--border);border-radius:var(--radius-sm);font-size:.94rem;font-family:inherit;background:#fff;color:var(--ink)}
 input:focus,select:focus,textarea:focus{outline:none;border-color:var(--green);box-shadow:0 0 0 3px var(--green-soft)}
 .help-text{font-size:.78rem;color:var(--ink-faint);margin-top:4px}
+.password-wrap{position:relative}
+.password-wrap input{padding-right:42px}
+.pw-toggle{position:absolute;right:4px;top:50%;transform:translateY(-50%);background:none;border:none;cursor:pointer;font-size:1.05rem;line-height:1;padding:6px 8px;color:var(--ink-soft)}
+.pw-toggle:hover{color:var(--ink)}
 .error-text{font-size:.8rem;color:var(--red);margin-top:4px}
 .checkbox-row{display:flex;align-items:flex-start;gap:9px;font-size:.88rem;color:var(--ink-soft)}
 .checkbox-row input{width:auto;margin-top:3px}
@@ -188,12 +192,27 @@ tbody tr:hover{background:var(--green-soft)}
 .sticker .home{font-size:.62rem;text-transform:uppercase;letter-spacing:.09em;color:var(--green);font-weight:700}
 .sticker .lib{font-size:.9rem;color:var(--ink);font-weight:600;margin:1px 0 6px}
 .sticker .code{font-family:ui-monospace,monospace;font-weight:700;letter-spacing:.06em;font-size:.86rem;margin-top:6px}
+.sticker .shelf{font-size:.66rem;color:var(--gold);font-weight:700;margin-top:3px}
 .sticker .tag{font-size:.6rem;color:var(--ink-faint);margin-top:3px}
 .sticker-sheet{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+
+/* ---------- thermal (58mm roll) label — e.g. Posiflow PSF20 ---------- */
+.sticker-thermal{width:54mm;max-width:54mm;margin:0 auto 4mm;padding:2mm 1.5mm;border:1px dashed #999;border-radius:2px;text-align:center;font-family:var(--serif);break-inside:avoid}
+.sticker-thermal .t-home{font-size:7.5pt;text-transform:uppercase;letter-spacing:.06em;color:#000;font-weight:700}
+.sticker-thermal .t-lib{font-size:9pt;color:#000;font-weight:700;margin:1px 0 3px}
+.sticker-thermal .t-qr{width:34mm;height:34mm;display:block;margin:0 auto}
+.sticker-thermal .t-code{font-family:ui-monospace,monospace;font-weight:700;letter-spacing:.04em;font-size:8.5pt;margin-top:2mm;color:#000}
+.sticker-thermal .t-shelf{font-size:7.5pt;font-weight:700;color:#000;margin-top:1mm}
+.sticker-thermal .t-title{font-size:8pt;font-weight:600;color:#000;margin-top:1mm}
+.sticker-thermal .t-tag{font-size:6pt;color:#333;margin-top:1mm}
+.thermal-sheet{display:block}
 
 /* ---------- modal / toast ---------- */
 .modal-overlay{position:fixed;inset:0;background:rgba(20,25,22,.5);display:flex;align-items:center;justify-content:center;z-index:100;padding:20px}
 .modal{background:#fff;border-radius:var(--radius);max-width:560px;width:100%;max-height:88vh;overflow:auto;box-shadow:var(--shadow-lg)}
+.modal.modal-wide{max-width:800px}
+.tour-pano{width:100%;height:440px;background:#15201b}
+@media (max-width:640px){.tour-pano{height:300px}}
 .modal-head{display:flex;align-items:center;justify-content:space-between;padding:18px 22px;border-bottom:1px solid var(--border-soft)}
 .modal-body{padding:22px}
 .modal-foot{display:flex;justify-content:flex-end;gap:10px;padding:16px 22px;border-top:1px solid var(--border-soft)}
@@ -224,6 +243,8 @@ tbody tr:hover{background:var(--green-soft)}
   .print-caption{display:block;font-size:.62rem;color:var(--ink-faint);margin:0 0 4mm}
   .sticker-sheet{gap:3mm}
   .sticker{border:1px solid #999;break-inside:avoid}
+  .sticker-thermal{break-after:page}
+  .sticker-thermal:last-child{break-after:auto}
 }
 @media (max-width:760px){
   .main-nav{display:none}
