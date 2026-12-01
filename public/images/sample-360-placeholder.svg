@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2048 1024" width="2048" height="1024">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#14241e"/>
+      <stop offset="45%" stop-color="#faf8f3"/>
+      <stop offset="100%" stop-color="#7b5c3a"/>
+    </linearGradient>
+  </defs>
+  <rect width="2048" height="1024" fill="url(#sky)"/>
+  <g fill="none" stroke="#1f4d3a" stroke-width="5">
+    <!-- a simple repeating "bookshelf" band across the middle third, purely decorative -->
+    <g id="shelfRow">
+      <rect x="0" y="430" width="112" height="180"/>
+      <rect x="128" y="430" width="112" height="180"/>
+      <rect x="256" y="430" width="112" height="180"/>
+      <rect x="384" y="430" width="112" height="180"/>
+      <rect x="512" y="430" width="112" height="180"/>
+      <rect x="640" y="430" width="112" height="180"/>
+      <rect x="768" y="430" width="112" height="180"/>
+      <rect x="896" y="430" width="112" height="180"/>
+      <rect x="1024" y="430" width="112" height="180"/>
+      <rect x="1152" y="430" width="112" height="180"/>
+      <rect x="1280" y="430" width="112" height="180"/>
+      <rect x="1408" y="430" width="112" height="180"/>
+      <rect x="1536" y="430" width="112" height="180"/>
+      <rect x="1664" y="430" width="112" height="180"/>
+      <rect x="1792" y="430" width="112" height="180"/>
+      <rect x="1920" y="430" width="112" height="180"/>
+    </g>
+  </g>
+  <rect x="0" y="470" width="2048" height="98" fill="#14120f" opacity="0.58"/>
+  <text x="1024" y="500" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-size="46" font-weight="700" fill="#ffffff">NeduLib Sample 360&#176; Preview</text>
+  <text x="1024" y="546" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-size="24" fill="#e1e1d7">Replace with a real equirectangular photo of this home</text>
+</svg>
