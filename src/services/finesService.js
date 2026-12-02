@@ -50,8 +50,14 @@ async function adminConfirm(adminUser, paymentId) {
   const payment = await Payment.findById(paymentId);
   if (!payment) throw Errors.notFound('That payment was not found.');
   if (payment.status === 'paid') return payment; // idempotent
-  const fine = await Fine.findById(payment.fineId);
-  if (!fine) throw Errors.notFound('The fine for this payment was not found.');
+
+  // A registration-fee payment has no linked Fine to close out — it's confirmed on its own.
+  // Look the fine up (and fail loudly if it's missing) BEFORE mutating the payment, same as before.
+  let fine = null;
+  if (payment.purpose !== 'registration') {
+    fine = await Fine.findById(payment.fineId);
+    if (!fine) throw Errors.notFound('The fine for this payment was not found.');
+  }
 
   payment.status = 'paid';
   payment.receiptNo = receiptNo();
@@ -59,12 +65,14 @@ async function adminConfirm(adminUser, paymentId) {
   payment.confirmedAt = new Date();
   await payment.save();
 
-  fine.status = 'paid';
-  fine.paidAt = new Date();
-  await fine.save();
+  if (fine) {
+    fine.status = 'paid';
+    fine.paidAt = new Date();
+    await fine.save();
+  }
 
   const user = await User.findById(payment.userId);
-  await logAudit({ actor: adminUser, action: 'payment.confirmed', entityType: 'payment', entityId: payment._id, newValue: { amount: payment.amount, receiptNo: payment.receiptNo } });
+  await logAudit({ actor: adminUser, action: 'payment.confirmed', entityType: 'payment', entityId: payment._id, newValue: { amount: payment.amount, receiptNo: payment.receiptNo, purpose: payment.purpose } });
   Notify.paymentConfirmation(user, { amount: payment.amount, receiptNo: payment.receiptNo }).catch(() => {});
   return payment;
 }
