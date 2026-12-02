@@ -133,6 +133,76 @@ function pwInput(name, { label, required = true, minlength, autocomplete } = {})
   </div>`;
 }
 
+/** Item photo upload — markup + helpers shared by Add Item and the Edit Item modal. The photo is
+ *  resized/compressed in the browser (see readImageAsCompressedDataUrl) and stored as a small data:
+ *  URI on the item document itself (Item.photoUrl) — there's no separate file storage to wire up,
+ *  and it survives a redeploy since nothing touches the (ephemeral) server disk. */
+function photoPickerFieldHtml({ previewId, inputId, removeId, existingUrl }) {
+  return `<div class="form-group">
+    <label>Photo (optional)</label>
+    <div class="photo-picker">
+      <div class="photo-preview" id="${previewId}">${existingUrl ? `<img src="${existingUrl}" alt="">` : `<span class="photo-preview-empty">No photo</span>`}</div>
+      <div class="photo-picker-controls">
+        <input type="file" accept="image/*" id="${inputId}">
+        <p class="help-text">JPEG or PNG — resized automatically to keep the catalogue light.</p>
+        ${removeId ? `<button type="button" class="btn btn-ghost btn-sm" id="${removeId}" ${existingUrl ? "" : "hidden"}>Remove photo</button>` : ""}
+      </div>
+    </div>
+  </div>`;
+}
+/** Reads an image file, downscales it to at most `maxDim` on its longest edge via a canvas, and
+ *  returns a compressed JPEG data: URI — keeping even a large phone photo down to roughly 50-150KB,
+ *  well inside the item photo size guard on the server. Resolves to '' if no file is given. */
+function readImageAsCompressedDataUrl(file, { maxDim = 900, quality = 0.72 } = {}) {
+  return new Promise((resolve, reject) => {
+    if (!file) return resolve("");
+    if (!file.type || !file.type.startsWith("image/")) return reject(new Error("Please choose an image file."));
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("Could not read that file."));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error("Could not read that image."));
+      img.onload = () => {
+        let { width, height } = img;
+        if (width > maxDim || height > maxDim) {
+          if (width >= height) { height = Math.round((height * maxDim) / width); width = maxDim; }
+          else { width = Math.round((width * maxDim) / height); height = maxDim; }
+        }
+        const canvas = document.createElement("canvas");
+        canvas.width = width; canvas.height = height;
+        canvas.getContext("2d").drawImage(img, 0, 0, width, height);
+        resolve(canvas.toDataURL("image/jpeg", quality));
+      };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+/** Wires a photoPickerFieldHtml() block's file input (+ optional remove button) to update a preview
+ *  <div> and report the resulting data: URI (or '' once removed) back through onChange. */
+function wirePhotoPicker({ inputId, previewId, removeId }, onChange) {
+  const input = document.getElementById(inputId);
+  const preview = document.getElementById(previewId);
+  const removeBtn = removeId ? document.getElementById(removeId) : null;
+  if (!input || !preview) return;
+  input.addEventListener("change", async () => {
+    const file = input.files[0];
+    if (!file) return;
+    try {
+      const dataUrl = await readImageAsCompressedDataUrl(file);
+      preview.innerHTML = `<img src="${dataUrl}" alt="">`;
+      if (removeBtn) removeBtn.hidden = false;
+      onChange(dataUrl);
+    } catch (err) { Toast.error(friendlyError(err)); input.value = ""; }
+  });
+  if (removeBtn) removeBtn.addEventListener("click", () => {
+    input.value = "";
+    preview.innerHTML = `<span class="photo-preview-empty">No photo</span>`;
+    removeBtn.hidden = true;
+    onChange("");
+  });
+}
+
 const Toast = {
   push(msg, kind) {
     const stack = document.getElementById("toast-stack");
@@ -274,7 +344,7 @@ const UI = {
       <div><h4>Explore</h4><p><a href="#/collection">Browse Collection</a></p><p><a href="#/homes">Library Homes</a></p><p><a href="#/how-it-works">How It Works</a></p><p><a href="#/about">About NeduLib</a></p></div>
       <div><h4>Account</h4><p><a href="#/login">Sign In</a></p><p><a href="#/register">Register</a></p><p><a href="#/support">Support</a></p></div>
       <div><h4>Contact</h4><p style="color:#e7efe9">Sreekumar Nedumpally</p><p><a href="mailto:sreenedumpally@gmail.com">sreenedumpally@gmail.com</a></p></div>
-      <div><h4>Quick Book Review</h4><p style="color:#b7c7bc">Borrowed something recently? <a href="#/feedback">Leave a quick review</a> for other family members, or scan the code.</p>
+      <div><h4>Quick Book Review</h4><p style="color:#b7c7bc">Borrowed something recently? <a href="#/feedback">Leave a quick review</a>.</p>
         <div id="footer-feedback-qr" style="background:#fff;padding:5px;border-radius:6px;width:86px;height:86px"></div></div>
     </div><div class="footer-bottom">© <span id="footer-year">${new Date().getFullYear()}</span> NeduLib — Nedumpally Family Library. Built for the family, by the family.</div></footer>`;
   },
@@ -487,6 +557,7 @@ Views.collection = async (params, query) => {
 function itemCardHtml(i) {
   const available = i.availableCount > 0;
   return `<a href="#/item/${i._id}" class="item-card" style="text-decoration:none;color:inherit">
+    ${i.photoUrl ? `<div class="item-card-photo"><img src="${i.photoUrl}" alt=""></div>` : ""}
     <span class="item-type-badge">${TYPE_LABEL[i.itemType] || i.itemType}</span>
     <div class="item-title">${esc(i.title)}</div>
     <div class="item-meta">${esc(i.author || "Unknown author")}</div>
@@ -501,6 +572,7 @@ Views.itemDetail = async ({ id }) => {
   const homeGroups = {};
   for (const c of copies) { const hn = c.homeId?.name || "Unknown home"; (homeGroups[hn] ||= []).push(c); }
   return `<section class="section-tight"><div class="wrap-narrow">
+    ${item.photoUrl ? `<div class="item-detail-photo"><img src="${item.photoUrl}" alt=""></div>` : ""}
     <span class="item-type-badge">${TYPE_LABEL[item.itemType] || item.itemType}</span>
     <h1 style="margin-top:8px">${esc(item.title)}</h1>
     <p class="muted">${esc(item.author || "Unknown author")}${item.publicationYear ? " · " + item.publicationYear : ""}${item.language ? " · " + esc(item.language) : ""}</p>
@@ -599,14 +671,23 @@ Views.forbidden = () => `<section class="section"><div class="wrap text-center">
    7. AUTH VIEWS
    ===================================================================================================== */
 Views.register = async () => {
+  const feeAmount = Number(State.policy?.registrationFeeAmount) || 0;
   setTimeout(() => {
     const form = document.getElementById('register-form');
     if (!form) return;
+    if (feeAmount > 0 && State.policy?.upiVpa) {
+      const upiLink = `upi://pay?pa=${encodeURIComponent(State.policy.upiVpa)}&pn=${encodeURIComponent(State.policy.upiPayeeName || "NeduLib")}&am=${feeAmount}&cu=INR&tn=${encodeURIComponent("NeduLib registration fee")}`;
+      const qrSlot = document.getElementById('reg-fee-qr');
+      if (qrSlot && window.QRCode) new QRCode(qrSlot, { text: upiLink, width: 160, height: 160, correctLevel: QRCode.CorrectLevel.M });
+      const linkEl = document.getElementById('reg-fee-upi-link');
+      if (linkEl) linkEl.href = upiLink;
+    }
     form.addEventListener('submit', async function(e){
       e.preventDefault();
       const f = new FormData(this);
       const body = { fullName:f.get('fullName'), mobile:f.get('mobile'), email:f.get('email'), homeId:f.get('homeId')||null,
-        address:f.get('address'), password:f.get('password'), confirmPassword:f.get('confirmPassword'), consent: f.get('consent')==='on' };
+        address:f.get('address'), password:f.get('password'), confirmPassword:f.get('confirmPassword'), consent: f.get('consent')==='on',
+        paymentReference: f.get('paymentReference') || '' };
       try { const r = await Api.post('/api/auth/register', body); Toast.ok(r.message); location.hash = '#/registration-received'; }
       catch (err) { Toast.error(friendlyError(err)); }
     });
@@ -625,6 +706,18 @@ Views.register = async () => {
       ${pwInput("password", { label: "Password", minlength: 8, autocomplete: "new-password" })}
       ${pwInput("confirmPassword", { label: "Confirm password", minlength: 8, autocomplete: "new-password" })}
       <div class="form-group checkbox-row"><input type="checkbox" name="consent" id="consent" required><label for="consent" style="margin:0">I agree to the library's borrowing rules (${State.policy?.rulesText || "up to 3 items, 30-day loans"}).</label></div>
+      ${feeAmount > 0 ? `
+      <div class="card-flat" id="reg-fee-section" style="margin:18px 0">
+        <strong>Registration fee: ${money(feeAmount)}</strong>
+        <p class="small muted" style="margin:6px 0 10px">A one-time fee applies to new members. ${State.policy?.upiVpa
+          ? "Scan the QR code below with any UPI app, or tap the link on your phone, then enter the payment reference it gives you."
+          : "UPI payment details haven't been configured yet — please contact an administrator for payment instructions, then enter the reference they give you below."}</p>
+        ${State.policy?.upiVpa ? `
+        <div id="reg-fee-qr" class="text-center" style="margin:8px 0"></div>
+        <p class="text-center"><a class="btn btn-outline btn-sm" id="reg-fee-upi-link" href="#">Open UPI app →</a></p>
+        <p class="small mono text-center">${esc(State.policy.upiVpa)}</p>` : ""}
+        <div class="form-group" style="margin-top:10px"><label>UPI transaction reference / UTR number</label><input type="text" name="paymentReference" required placeholder="e.g. 123456789012"></div>
+      </div>` : ""}
       <button class="btn btn-primary btn-block btn-lg" type="submit">Submit registration</button>
     </form>
     <p class="small muted" style="text-align:center;margin-top:16px">Already registered? <a href="#/login">Sign in</a></p>
@@ -1246,6 +1339,7 @@ Views.admin.addItem = async () => {
         </div>
         <div class="form-group"><label>Description</label><textarea name="description" rows="2" required></textarea></div>
         <div class="form-group"><label>Keywords (comma-separated)</label><input type="text" name="keywords" required></div>
+        ${photoPickerFieldHtml({ previewId: "ai-photo-preview", inputId: "ai-photo" })}
       </fieldset>
       <fieldset><legend>Physical information</legend>
         <div class="grid grid-2">
@@ -1274,6 +1368,9 @@ Views.admin.addItem = async () => {
     homeSel.addEventListener("change", syncCopyRequired);
     syncIsbnRequired(); syncCopyRequired();
 
+    let aiPhotoDataUrl = "";
+    wirePhotoPicker({ inputId: "ai-photo", previewId: "ai-photo-preview" }, (dataUrl) => { aiPhotoDataUrl = dataUrl; });
+
     document.getElementById("ai-isbn-fetch").addEventListener("click", async () => {
       const isbn = isbnInput.value.trim();
       const statusEl = document.getElementById("ai-isbn-status");
@@ -1300,6 +1397,7 @@ Views.admin.addItem = async () => {
           publisher: f.get("publisher"), publicationYear: f.get("publicationYear") ? Number(f.get("publicationYear")) : null,
           edition: f.get("edition"), language: f.get("language"), categoryId: f.get("categoryId") || null,
           description: f.get("description"), keywords: (f.get("keywords")||"").split(",").map(s=>s.trim()).filter(Boolean),
+          photoUrl: aiPhotoDataUrl,
         });
         let copiesRes = null;
         if (f.get("homeId")) {
@@ -1313,6 +1411,7 @@ Views.admin.addItem = async () => {
           ? `"${item.item.title}" added with ${copiesRes.count} cop${copiesRes.count===1?"y":"ies"}: ${copiesRes.copies.map(c=>c._id).join(", ")}`
           : `"${item.item.title}" catalogued — add physical copies for it later from Manage Items.`);
         e.target.reset(); syncIsbnRequired(); syncCopyRequired();
+        aiPhotoDataUrl = ""; document.getElementById("ai-photo-preview").innerHTML = `<span class="photo-preview-empty">No photo</span>`;
       } catch (err) { Toast.error(friendlyError(err)); }
     });
   }, 0);
@@ -1347,9 +1446,12 @@ window.openEditItemModal = async (itemId) => {
       </div>
       <div class="form-group"><label>Description</label><textarea name="description" rows="3">${esc(item.description||"")}</textarea></div>
       <div class="form-group"><label>Keywords (comma-separated)</label><input type="text" name="keywords" value="${esc((item.keywords||[]).join(", "))}"></div>
+      ${photoPickerFieldHtml({ previewId: "ei-photo-preview", inputId: "ei-photo", removeId: "ei-photo-remove", existingUrl: item.photoUrl || "" })}
       <div class="checkbox-row"><input type="checkbox" name="isActive" id="ei-active" ${item.isActive?"checked":""}><label for="ei-active" style="margin:0">Active (available for circulation)</label></div>
     </form></div>
     <div class="modal-foot"><button class="btn btn-primary" id="edit-item-save">Save</button></div>`);
+  let eiPhotoDataUrl = item.photoUrl || "";
+  wirePhotoPicker({ inputId: "ei-photo", previewId: "ei-photo-preview", removeId: "ei-photo-remove" }, (dataUrl) => { eiPhotoDataUrl = dataUrl; });
   document.getElementById("edit-item-save").onclick = async () => {
     const f = new FormData(document.getElementById("edit-item-form"));
     try {
@@ -1359,7 +1461,7 @@ window.openEditItemModal = async (itemId) => {
         publicationYear: f.get("publicationYear") ? Number(f.get("publicationYear")) : null,
         edition: f.get("edition"), language: f.get("language"), description: f.get("description"),
         keywords: (f.get("keywords")||"").split(",").map((s)=>s.trim()).filter(Boolean),
-        isActive: f.get("isActive")==="on",
+        isActive: f.get("isActive")==="on", photoUrl: eiPhotoDataUrl,
       });
       Toast.ok("Item updated."); Modal.close(); Router.resolve();
     } catch (err) { Toast.error(friendlyError(err)); }
@@ -1536,14 +1638,20 @@ const USER_STATUS_TITLES = { all: "All Users", pending: "Pending Verification", 
 Views.admin.users = async ({ status }) => {
   const q = status === "all" ? "" : `?status=${status}`;
   const { users } = await Api.get(`/api/users${q}`);
-  const content = `<div class="table-wrap"><table><thead><tr><th>Name</th><th>Mobile</th><th>Email</th><th>Library #</th><th>Role</th><th>Status</th><th></th></tr></thead><tbody>
+  const content = `<div class="table-wrap"><table><thead><tr><th>Name</th><th>Mobile</th><th>Email</th><th>Library #</th><th>Role</th><th>Status</th><th>Registration fee</th><th></th></tr></thead><tbody>
     ${users.map((u) => `<tr><td>${esc(u.fullName)}</td><td class="mono">${esc(u.mobile)}</td><td>${esc(u.email)}</td><td class="mono">${esc(u.libraryUserNumber||"—")}</td>
       <td><span class="badge ${u.role==='admin'?'badge-gold':'badge-gray'}">${u.role}</span></td>
       <td><span class="badge ${u.status==='active'?'badge-green':u.status==='pending'?'badge-blue':'badge-red'}">${u.status}</span></td>
+      <td>${registrationFeeCellHtml(u.registrationPayment)}</td>
       <td>${userRowActions(u)}</td></tr>`).join("")}
   </tbody></table></div>${users.length ? "" : '<div class="empty-state">No users in this view.</div>'}`;
   return adminShell(content, USER_STATUS_TITLES[status] || "Users");
 };
+function registrationFeeCellHtml(p) {
+  if (!p) return '<span class="badge badge-gray">—</span>';
+  if (p.status === "paid") return `<span class="badge badge-green">${money(p.amount)} paid</span>`;
+  return `<span class="badge badge-gold">${money(p.amount)} pending</span><div class="small muted mono" style="margin-top:4px">${esc(p.reference||"—")}</div><button class="btn btn-sm btn-outline" style="margin-top:4px" onclick="confirmPayment('${p._id}')">Confirm fee</button>`;
+}
 function userRowActions(u) {
   const btns = [];
   if (u.status === "pending") { btns.push(`<button class="btn btn-sm btn-primary" onclick="approveUser('${u._id}')">Approve</button>`); btns.push(`<button class="btn btn-sm btn-outline" onclick="rejectUser('${u._id}')">Reject</button>`); }
@@ -1588,10 +1696,11 @@ window.recordOffline = (fineId) => {
     try { await Api.post(`/api/fines/${fineId}/record-offline`, f); Toast.ok("Payment recorded."); Modal.close(); Router.resolve(); } catch (err) { Toast.error(friendlyError(err)); }
   };
 };
+function paymentPurposeLabel(p) { return p.purpose === "registration" ? "Registration fee" : "Fine"; }
 Views.admin.payments = async () => {
   const { payments } = await Api.get("/api/payments?status=awaiting_confirmation");
-  const content = `<div class="table-wrap"><table><thead><tr><th>Member</th><th>Amount</th><th>Method</th><th>Reference</th><th></th></tr></thead><tbody>
-    ${payments.map((p) => `<tr><td>${esc(p.userId?.fullName||"—")}</td><td>${money(p.amount)}</td><td>${p.method}</td><td class="mono">${esc(p.reference||"—")}</td>
+  const content = `<div class="table-wrap"><table><thead><tr><th>Member</th><th>For</th><th>Amount</th><th>Method</th><th>Reference</th><th></th></tr></thead><tbody>
+    ${payments.map((p) => `<tr><td>${esc(p.userId?.fullName||"—")}</td><td>${paymentPurposeLabel(p)}</td><td>${money(p.amount)}</td><td>${p.method}</td><td class="mono">${esc(p.reference||"—")}</td>
       <td><button class="btn btn-sm btn-primary" onclick="confirmPayment('${p._id}')">Confirm</button> <button class="btn btn-sm btn-ghost" onclick="rejectPayment('${p._id}')">Reject</button></td></tr>`).join("")}
   </tbody></table></div>${payments.length ? "" : '<div class="empty-state">No payments awaiting confirmation.</div>'}`;
   return adminShell(content, "Payments");
@@ -1600,8 +1709,8 @@ window.confirmPayment = async (id) => { try { const r = await Api.post(`/api/pay
 window.rejectPayment = async (id) => { try { await Api.post(`/api/payments/${id}/reject`, {}); Toast.ok("Payment rejected."); Router.resolve(); } catch (err) { Toast.error(friendlyError(err)); } };
 Views.admin.paymentHistory = async () => {
   const { payments } = await Api.get("/api/payments?status=paid");
-  const content = `<div class="table-wrap"><table><thead><tr><th>Member</th><th>Amount</th><th>Method</th><th>Receipt</th><th>Confirmed</th></tr></thead><tbody>
-    ${payments.map((p) => `<tr><td>${esc(p.userId?.fullName||"—")}</td><td>${money(p.amount)}</td><td>${p.method}</td><td class="mono">${esc(p.receiptNo||"—")}</td><td>${fmtDateTime(p.confirmedAt)}</td></tr>`).join("")}
+  const content = `<div class="table-wrap"><table><thead><tr><th>Member</th><th>For</th><th>Amount</th><th>Method</th><th>Receipt</th><th>Confirmed</th></tr></thead><tbody>
+    ${payments.map((p) => `<tr><td>${esc(p.userId?.fullName||"—")}</td><td>${paymentPurposeLabel(p)}</td><td>${money(p.amount)}</td><td>${p.method}</td><td class="mono">${esc(p.receiptNo||"—")}</td><td>${fmtDateTime(p.confirmedAt)}</td></tr>`).join("")}
   </tbody></table></div>${payments.length ? "" : '<div class="empty-state">No payment history yet.</div>'}`;
   return adminShell(content, "Payment History");
 };
@@ -1708,11 +1817,15 @@ Views.admin.policies = async () => {
       </div>
       <p class="help-text">Leave the VPA blank to hide the "Pay by UPI" option until you're ready to configure it.</p>
     </fieldset>
+    <fieldset><legend>Registration fee</legend>
+      <div class="form-group"><label>Amount (₹)</label><input type="number" name="registrationFeeAmount" value="${p.registrationFeeAmount ?? 49}" min="0"></div>
+      <p class="help-text">Charged once at sign-up via the UPI QR above — new members must enter a payment reference before they can register. Set to 0 to stop requiring it.</p>
+    </fieldset>
     <button class="btn btn-primary" type="submit">Save policy</button>
   </form></div>`;
   setTimeout(() => document.getElementById("policy-form").addEventListener("submit", async (e) => {
     e.preventDefault(); const f = Object.fromEntries(new FormData(e.target));
-    try { const r = await Api.patch("/api/policy", { loanDays:+f.loanDays, maxActiveLoans:+f.maxActiveLoans, finePerDay:+f.finePerDay, renewalDays:+f.renewalDays, rulesText:f.rulesText, upiVpa:f.upiVpa, upiPayeeName:f.upiPayeeName });
+    try { const r = await Api.patch("/api/policy", { loanDays:+f.loanDays, maxActiveLoans:+f.maxActiveLoans, finePerDay:+f.finePerDay, renewalDays:+f.renewalDays, rulesText:f.rulesText, upiVpa:f.upiVpa, upiPayeeName:f.upiPayeeName, registrationFeeAmount:+f.registrationFeeAmount });
       State.policy = r.policy; Toast.ok("Policy saved."); } catch (err) { Toast.error(friendlyError(err)); }
   }), 0);
   return adminShell(content, "Library Policies");
