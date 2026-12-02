@@ -14,6 +14,12 @@ const itemSchema = new Schema({
   description: { type: String, trim: true, default: '' },
   keywords: [{ type: String, trim: true }],
 
+  // A small data: URI (JPEG, resized/compressed client-side before upload — see items.routes.js's
+  // size guard) rather than a file path: this deployment's disk is ephemeral, so anything saved to
+  // the filesystem would vanish on the next redeploy/restart. Storing the photo inline in the
+  // document avoids needing any separate file/object storage for a family-scale catalogue.
+  photoUrl: { type: String, default: '' },
+
   isActive: { type: Boolean, default: true }, // false = archived (never hard-deleted once catalogued)
   createdBy: { type: Schema.Types.ObjectId, ref: 'User', required: true },
 }, { timestamps: true });
