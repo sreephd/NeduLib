@@ -55,14 +55,16 @@ async function sendMail({ to, subject, title, bodyHtml }) {
 }
 
 const Notify = {
-  /** New member registered — tell every admin so one of them can approve. */
-  async adminNewRegistration(user) {
+  /** New member registered — tell every admin so one of them can approve. `registrationFee`, when
+   *  given, is the { amount, reference } the member submitted alongside their UPI QR payment. */
+  async adminNewRegistration(user, registrationFee) {
     const approveUrl = `${config.publicAppUrl}/#/admin/users/pending`;
     return Promise.all(config.adminNotifyEmails.map((to) => sendMail({
       to, subject: `NeduLib — new member awaiting approval: ${user.fullName}`,
       title: 'A new member is waiting for approval',
       bodyHtml: `<p><strong>${esc(user.fullName)}</strong> just registered with mobile ${esc(user.mobile)} and email ${esc(user.email)}.</p>
         <p>They cannot sign in or borrow anything until an administrator grants access.</p>
+        ${registrationFee ? `<p>Registration fee: <strong>₹${registrationFee.amount}</strong> — reference <strong>${esc(registrationFee.reference || '(none given)')}</strong>. Confirm it under Fines &amp; Payments → Payments once you've checked it arrived.</p>` : ''}
         <p><a href="${approveUrl}" style="color:#1f3d2e;font-weight:bold">Review pending members →</a></p>`,
     })));
   },
