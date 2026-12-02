@@ -7,6 +7,15 @@ const inventoryService = require('../services/inventoryService');
 const { requireAuth, requireAdmin } = require('../middleware/auth');
 const { Errors } = require('../lib/errors');
 
+// A resized/compressed JPEG data: URI from the browser's canvas (see Add/Edit Item in app.js) comes
+// in well under this; it exists only to reject something pasted/forced in far larger than intended.
+const MAX_PHOTO_DATA_URI_LEN = 2_000_000;
+function checkPhotoSize(body) {
+  if (body && typeof body.photoUrl === 'string' && body.photoUrl.length > MAX_PHOTO_DATA_URI_LEN) {
+    throw Errors.badRequest('That photo is too large. Please use a smaller image.');
+  }
+}
+
 /** Public browse/search — title, author, ISBN, type, category, language, home, availability, keyword. */
 router.get('/', async (req, res, next) => {
   try {
@@ -56,13 +65,17 @@ router.post('/', requireAuth, requireAdmin, async (req, res, next) => {
     if (!itemType) throw Errors.badRequest('Please choose an item type.');
     if (!title || !title.trim()) throw Errors.badRequest('Please enter a title.');
     if (itemType === 'book' && (!isbn || !String(isbn).trim())) throw Errors.badRequest('Please enter an ISBN for a book, or fetch/enter its details, before saving.');
+    checkPhotoSize(req.body);
     const item = await inventoryService.createItem(req.user, req.body);
     res.status(201).json({ item });
   } catch (err) { next(err); }
 });
 
 router.patch('/:id', requireAuth, requireAdmin, async (req, res, next) => {
-  try { res.json({ item: await inventoryService.updateItem(req.user, req.params.id, req.body || {}) }); } catch (err) { next(err); }
+  try {
+    checkPhotoSize(req.body);
+    res.json({ item: await inventoryService.updateItem(req.user, req.params.id, req.body || {}) });
+  } catch (err) { next(err); }
 });
 
 router.post('/:id/copies', requireAuth, requireAdmin, async (req, res, next) => {
