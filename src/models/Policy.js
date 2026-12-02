@@ -12,6 +12,9 @@ const policySchema = new Schema({
   libraryName: { type: String, default: config.policy.libraryName },
   upiVpa: { type: String, default: '' },        // e.g. "nedulib@okhdfcbank" — leave blank to hide the UPI payment option
   upiPayeeName: { type: String, default: 'NeduLib' },
+  // One-time registration fee collected via UPI QR at sign-up (see Views.register). Set to 0 to
+  // stop requiring it — the registration form then skips the fee section entirely.
+  registrationFeeAmount: { type: Number, default: 49 },
   rulesText: {
     type: String,
     default: 'Borrow responsibly: up to 3 items at a time for 30 days, one renewal of 5 days (requested on or before the due date), and ₹5 per day for late returns.',
