@@ -1,6 +1,7 @@
 'use strict';
 const router = require('express').Router();
 const User = require('../models/User');
+const Payment = require('../models/Payment');
 const authService = require('../services/authService');
 const reportsService = require('../services/reportsService');
 const { requireAuth, requireAdmin } = require('../middleware/auth');
@@ -16,7 +17,14 @@ router.get('/', requireAuth, requireAdmin, async (req, res, next) => {
       q.$or = [{ fullName: re }, { mobile: re }, { email: re }, { libraryUserNumber: re }];
     }
     const users = await User.find(q).sort({ createdAt: -1 }).limit(500).lean();
-    res.json({ users: users.map(stripSecrets) });
+    // Attach each member's registration-fee payment (if any), newest first, so Pending Verification
+    // can show whether it's been paid/confirmed without a separate trip to Fines & Payments.
+    const regPayments = await Payment.find({ userId: { $in: users.map((u) => u._id) }, purpose: 'registration' })
+      .sort({ createdAt: -1 }).lean();
+    const byUser = {};
+    for (const p of regPayments) { const k = String(p.userId); if (!byUser[k]) byUser[k] = p; }
+    const withPayments = users.map((u) => ({ ...u, registrationPayment: byUser[String(u._id)] || null }));
+    res.json({ users: withPayments.map(stripSecrets) });
   } catch (err) { next(err); }
 });
 
