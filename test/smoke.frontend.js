@@ -19,7 +19,8 @@ const PAYMENT_ID = '64b000000000000000000007';
 
 const HOME = { _id: HOME_ID, shortCode: 'KPM', name: 'Koppam Nedumpally', address: 'Koppam, Palakkad', contact: '', description: 'Test home', isActive: true };
 const CATEGORY = { _id: CAT_ID, name: 'Fiction', isActive: true };
-const POLICY = { loanDays: 30, maxActiveLoans: 3, finePerDay: 5, renewalDays: 5, libraryName: 'NeduLib', rulesText: 'Borrow responsibly.' };
+const POLICY = { loanDays: 30, maxActiveLoans: 3, finePerDay: 5, renewalDays: 5, libraryName: 'NeduLib', rulesText: 'Borrow responsibly.',
+  upiVpa: 'nedulib-test@okhdfcbank', upiPayeeName: 'NeduLib', registrationFeeAmount: 49 };
 const ITEM = { _id: ITEM_ID, itemType: 'book', title: 'Introduction to Algorithms', author: 'Cormen', isActive: true, copyCount: 2, availableCount: 1 };
 const COPY = { _id: 'KPM00001', itemId: ITEM_ID, homeId: HOME_ID, status: 'available', condition: 'Good' };
 const MEMBER_USER = { id: USER_ID, _id: USER_ID, fullName: 'Test Member', mobile: '+919876543210', email: 't@example.com', role: 'user', status: 'active', libraryUserNumber: 'NEDU_0001', activeLoanCount: 1, homeId: HOME_ID };
@@ -193,7 +194,7 @@ async function run() {
 
   const formChecks = [
     { label: 'public', hash: '/login', fill: { mobile: '9876543210', password: 'testpass123' }, apiPathSubstring: '/api/auth/login' },
-    { label: 'public', hash: '/register', fill: { fullName: 'Test User', mobile: '9876543211', email: 't2@example.com', address: '12 Test Lane', password: 'testpass123', confirmPassword: 'testpass123' }, selects: { homeId: HOME_ID }, checkboxes: ['consent'], apiPathSubstring: '/api/auth/register' },
+    { label: 'public', hash: '/register', fill: { fullName: 'Test User', mobile: '9876543211', email: 't2@example.com', address: '12 Test Lane', password: 'testpass123', confirmPassword: 'testpass123', paymentReference: 'UTR987654321' }, selects: { homeId: HOME_ID }, checkboxes: ['consent'], apiPathSubstring: '/api/auth/register' },
     { label: 'public', hash: '/forgot-password', fill: { mobile: '9876543210' }, apiPathSubstring: '/api/auth/forgot-password' },
     { label: 'public', hash: '/setup', fill: { setupToken: 'x', fullName: 'Admin', mobile: '9876543212', email: 'a@example.com', password: 'testpass123', confirmPassword: 'testpass123' }, apiPathSubstring: '/api/auth/bootstrap-admin' },
     { label: 'public', hash: '/support', fill: { name: 'Test', email: 't3@example.com', message: 'hello' }, apiPathSubstring: '/api/contact' },
