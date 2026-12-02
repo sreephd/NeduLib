@@ -3,9 +3,13 @@ const { Schema, model } = require('mongoose');
 
 /** Payment abstraction: `method` says how the member says they paid; `provider`/`providerRef` hold
  *  whatever a real gateway adapter would attach later (Razorpay order/payment IDs, a UPI UTR, etc).
- *  No card data is ever stored — only references to outside systems. */
+ *  No card data is ever stored — only references to outside systems.
+ *  `purpose` distinguishes what the payment is for: an overdue `fine` (the original use of this
+ *  model — `fineId` is set) or the one-time `registration` fee collected at sign-up (`fineId` is
+ *  null). Both share the same admin confirm/reject flow under Fines & Payments → Payments. */
 const paymentSchema = new Schema({
-  fineId: { type: Schema.Types.ObjectId, ref: 'Fine', required: true },
+  fineId: { type: Schema.Types.ObjectId, ref: 'Fine', default: null },
+  purpose: { type: String, enum: ['fine', 'registration'], default: 'fine' },
   userId: { type: Schema.Types.ObjectId, ref: 'User', required: true },
   amount: { type: Number, required: true },
 
