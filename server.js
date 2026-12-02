@@ -33,7 +33,9 @@ function createApp() {
     contentSecurityPolicy: false, // the SPA loads a couple of CDN scripts (QR/chart libs); see public/index.html
   }));
   app.use(cors({ origin: true, credentials: true }));
-  app.use(express.json({ limit: '1mb' }));
+  // Raised from 1mb to fit a resized/compressed item photo (a base64 data: URI, see Add/Edit Item in
+  // app.js — client-side resize keeps these well under 1mb, this just leaves headroom).
+  app.use(express.json({ limit: '3mb' }));
   app.use(cookieParser());
   if (config.env !== 'test') app.use(morgan(config.env === 'production' ? 'tiny' : 'dev'));
   app.use(attachUser);
