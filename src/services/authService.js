@@ -2,6 +2,8 @@
 const crypto = require('crypto');
 const validator = require('validator');
 const User = require('../models/User');
+const Payment = require('../models/Payment');
+const { getPolicy } = require('../models/Policy');
 const { nextSeq } = require('../models/Counter');
 const { Errors } = require('../lib/errors');
 const { hashPassword, comparePassword, passwordProblems, signAccessToken, signRefreshToken, normalizeMobile } = require('../lib/security');
@@ -14,8 +16,13 @@ const LOCKOUT_MINUTES = 15;
 
 /** Registration no longer gates on OTP — it gates on an administrator granting access (see
  *  approve()/reject() below). The user row is created with status:'pending' and nobody can log
- *  in until an admin flips it to 'active', at which point a library user number is assigned. */
-async function register({ fullName, mobile, email, password, confirmPassword, address, homeId, consent }) {
+ *  in until an admin flips it to 'active', at which point a library user number is assigned.
+ *  When a registration fee is configured (Policy.registrationFeeAmount > 0), the member must pay
+ *  it via the UPI QR shown on the registration page and type in the reference before the form can
+ *  be submitted — see Views.register. The reference is recorded as a Payment awaiting the same
+ *  admin confirmation flow used for fine payments (Fines & Payments → Payments), independent of
+ *  the approve/reject decision itself, so an administrator always keeps final discretion. */
+async function register({ fullName, mobile, email, password, confirmPassword, address, homeId, consent, paymentReference }) {
   if (!fullName || fullName.trim().length < 2) throw Errors.badRequest('Please enter your full name.');
   const normMobile = normalizeMobile(mobile);
   if (!normMobile) throw Errors.badRequest('Please enter a valid mobile number.');
@@ -27,6 +34,13 @@ async function register({ fullName, mobile, email, password, confirmPassword, ad
   if (problems.length) throw Errors.badRequest(`Password must have ${problems.join(', ')}.`);
   if (!consent) throw Errors.badRequest('Please accept the library rules to continue.');
 
+  const policy = await getPolicy();
+  const feeAmount = Number(policy.registrationFeeAmount) || 0;
+  const reference = (paymentReference || '').trim();
+  if (feeAmount > 0 && !reference) {
+    throw Errors.badRequest(`Please pay the ₹${feeAmount} registration fee by scanning the UPI QR code and enter the payment reference before submitting.`);
+  }
+
   const existing = await User.findOne({ $or: [{ mobile: normMobile }, { email: email.trim().toLowerCase() }] });
   if (existing) throw Errors.conflict('An account with that mobile number or email already exists.', 'ALREADY_REGISTERED');
 
@@ -37,8 +51,16 @@ async function register({ fullName, mobile, email, password, confirmPassword, ad
     role: 'user', status: 'pending',
   });
 
-  await logAudit({ actor: null, action: 'user.registered', entityType: 'user', entityId: user._id, newValue: { mobile: normMobile, email: user.email } });
-  Notify.adminNewRegistration(user).catch((e) => console.error('[mail] admin notify failed:', e.message));
+  let payment = null;
+  if (feeAmount > 0) {
+    payment = await Payment.create({
+      userId: user._id, fineId: null, purpose: 'registration', amount: feeAmount,
+      method: 'upi', status: 'awaiting_confirmation', reference,
+    });
+  }
+
+  await logAudit({ actor: null, action: 'user.registered', entityType: 'user', entityId: user._id, newValue: { mobile: normMobile, email: user.email, registrationFee: payment ? { amount: feeAmount, reference } : null } });
+  Notify.adminNewRegistration(user, payment ? { amount: feeAmount, reference } : null).catch((e) => console.error('[mail] admin notify failed:', e.message));
 
   return { id: user._id, status: user.status };
 }
