@@ -115,12 +115,23 @@ button{font-family:inherit}
 
 /* ---------- item/book cards ---------- */
 .item-card{display:flex;flex-direction:column;gap:8px;border:1px solid var(--border);border-radius:var(--radius);padding:16px;background:var(--surface);height:100%}
+.item-card-photo{margin:-16px -16px 2px;height:130px;border-radius:var(--radius) var(--radius) 0 0;overflow:hidden;background:var(--green-soft)}
+.item-card-photo img{width:100%;height:100%;object-fit:cover;display:block}
 .item-type-badge{align-self:flex-start;font-size:.68rem;text-transform:uppercase;letter-spacing:.06em;font-weight:700;color:var(--green);background:var(--green-soft);padding:3px 8px;border-radius:999px}
 .item-title{font-family:var(--serif);font-size:1.05rem;font-weight:600;margin:2px 0 0}
 .item-meta{font-size:.82rem;color:var(--ink-soft)}
 .availability{font-size:.78rem;font-weight:700;display:inline-flex;align-items:center;gap:5px}
 .availability.ok{color:var(--green)} .availability.no{color:var(--red)}
 .availability .dot{width:7px;height:7px;border-radius:50%;background:currentColor}
+.item-detail-photo{width:100%;max-width:320px;max-height:320px;border-radius:var(--radius);overflow:hidden;margin-bottom:16px;background:var(--green-soft)}
+.item-detail-photo img{width:100%;height:100%;object-fit:cover;display:block}
+
+/* ---------- item photo picker (Add/Edit Item) ---------- */
+.photo-picker{display:flex;gap:14px;align-items:flex-start}
+.photo-preview{width:92px;height:92px;flex:none;border-radius:var(--radius-sm);overflow:hidden;background:var(--green-soft);display:flex;align-items:center;justify-content:center}
+.photo-preview img{width:100%;height:100%;object-fit:cover;display:block}
+.photo-preview-empty{font-size:.66rem;color:var(--ink-faint);text-align:center;padding:6px}
+.photo-picker-controls{flex:1;min-width:0}
 
 /* ---------- badges / pills ---------- */
 .badge{display:inline-flex;align-items:center;gap:4px;font-size:.72rem;font-weight:700;padding:3px 9px;border-radius:999px;text-transform:uppercase;letter-spacing:.03em}
