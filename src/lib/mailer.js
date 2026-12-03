@@ -20,6 +20,20 @@ function transporter() {
     port: config.smtp.port,
     secure: config.smtp.secure,
     auth: { user: config.smtp.user, pass: config.smtp.pass },
+    // Without `pool`, nodemailer opens (and TLS-handshakes) a brand-new connection to Gmail for
+    // every single email, which is most of why sending can feel slow, especially when several
+    // emails go out together (e.g. one per admin in ADMIN_NOTIFY_EMAILS). Pooling reuses a small
+    // set of connections instead. The timeouts below are an equally important fix on their own:
+    // nodemailer's un-set default `socketTimeout` is 10 minutes, so if Gmail or the network stalls
+    // (which happens occasionally from Render's shared IP ranges), a send would otherwise hang
+    // for up to 10 minutes before the `catch` below ever logs the failure — that stall is very
+    // likely what "mail service is taking too much time" is actually seeing. With these set, a
+    // genuinely stuck connection fails within ~15s and is logged immediately instead.
+    pool: true,
+    maxConnections: 3,
+    connectionTimeout: 10_000,
+    greetingTimeout: 10_000,
+    socketTimeout: 15_000,
   });
   return _transporter;
 }
