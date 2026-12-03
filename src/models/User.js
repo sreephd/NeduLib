@@ -14,8 +14,15 @@ const userSchema = new Schema({
   // rejected -> admin declined the registration
   status: { type: String, enum: ['pending', 'active', 'suspended', 'rejected'], default: 'pending' },
 
-  // Assigned only at approval time, e.g. "NEDU_0001". Null while pending/rejected.
-  libraryUserNumber: { type: String, default: null, unique: true, sparse: true },
+  // Assigned only at approval time, e.g. "NEDU_0001". Left entirely UNSET (not null) while
+  // pending/rejected/suspended-without-approval — this is deliberate, not an oversight. A sparse
+  // unique index only excludes documents where the field is *missing*; it still enforces
+  // uniqueness across documents where the field is explicitly `null`. A `default: null` here would
+  // make every new registration write an explicit null into this field, so the second pending user
+  // ever created would collide with the first on this very index — exactly the
+  // "that library user number is already in use" error that this comment is here to prevent anyone
+  // from reintroducing. Do not add a `default` to this field.
+  libraryUserNumber: { type: String, unique: true, sparse: true },
 
   address: { type: String, trim: true, default: '' },
   homeId: { type: Schema.Types.ObjectId, ref: 'Home', default: null },
