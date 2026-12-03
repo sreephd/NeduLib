@@ -16,8 +16,29 @@ async function connectDb(uriOverride) {
   return mongoose.connection;
 }
 
+/** One-time, idempotent data fix for a registration bug: `User.libraryUserNumber` used to have
+ *  `default: null` alongside its sparse unique index. A sparse index only excludes documents where
+ *  a field is *missing* — it still enforces uniqueness across documents that explicitly store
+ *  `null` — so every pending/rejected/suspended-without-approval user ever created (which never
+ *  gets a real library number) wrote an explicit `null` into this field, and the SECOND such user
+ *  collided with the first on the unique index. Every registration after that first one then failed
+ *  with a "that library user number is already in use" error, even for a genuinely new mobile/
+ *  email. The schema no longer sets that default (see models/User.js), so this only matters for
+ *  rows written by the old code. This clears the field entirely (rather than leaving it `null`) on
+ *  any row where it is explicitly `null`, which the sparse index then correctly ignores — same
+ *  effect as if those rows had never set it. Safe to run on every boot: once no row has an explicit
+ *  null left, `updateMany` matches nothing and is a no-op. */
+async function fixLibraryUserNumberNulls() {
+  const User = require('./models/User');
+  const result = await User.updateMany({ libraryUserNumber: null }, { $unset: { libraryUserNumber: '' } });
+  if (result.modifiedCount) {
+    console.log(`[migrate] cleared libraryUserNumber:null on ${result.modifiedCount} user(s) — see src/db.js for why this was needed.`);
+  }
+  return result;
+}
+
 async function disconnectDb() {
   await mongoose.disconnect();
 }
 
-module.exports = { connectDb, disconnectDb, mongoose };
+module.exports = { connectDb, disconnectDb, fixLibraryUserNumberNulls, mongoose };
