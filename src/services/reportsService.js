@@ -62,19 +62,22 @@ const returnCols = [
   { key: 'fine', label: 'Fine (₹)', type: 'money' },
 ];
 
-async function fineDefaultersReport({ from, to }) {
+async function fineDefaultersReport({ from, to, homeId }) {
   const fines = await Fine.find({ status: { $ne: 'waived' }, createdAt: { $gte: new Date(from), $lte: new Date(to + 'T23:59:59') } }).sort({ createdAt: -1 }).lean();
   const loans = await Loan.find({ _id: { $in: fines.map((f) => f.loanId) } }).lean();
   const loanMap = Object.fromEntries(loans.map((l) => [String(l._id), l]));
-  const { itemMap, userMap } = await hydrate(loans);
-  const rows = fines.map((f) => {
+  const { itemMap, userMap, copyMap } = await hydrate(loans);
+  let rows = fines.map((f) => {
     const loan = loanMap[String(f.loanId)];
     return {
       user: userMap[f.userId]?.fullName || '—', libraryUserNumber: userMap[f.userId]?.libraryUserNumber || '—',
       title: loan ? itemMap[loan.itemId]?.title : '—', dueDate: loan?.dueDate, returnDate: loan?.returnedDate || '—',
       daysOverdue: f.daysOverdue, fine: f.amount, status: f.status,
+      _copyId: loan?.copyId || null,
     };
   });
+  if (homeId) rows = rows.filter((r) => String(copyMap[r._copyId]?.homeId) === String(homeId));
+  rows = rows.map(({ _copyId, ...r }) => r);
   return { title: 'Fine defaulters', columns: defaulterCols, rows, range: { from, to } };
 }
 const defaulterCols = [
@@ -83,8 +86,8 @@ const defaulterCols = [
   { key: 'daysOverdue', label: 'Days overdue', type: 'int' }, { key: 'fine', label: 'Fine (₹)', type: 'money' }, { key: 'status', label: 'Payment status' },
 ];
 
-async function homeInventoryReport() {
-  const homes = await Home.find().sort({ name: 1 }).lean();
+async function homeInventoryReport({ homeId } = {}) {
+  const homes = await (homeId ? Home.find({ _id: homeId }) : Home.find()).sort({ name: 1 }).lean();
   const rows = [];
   for (const h of homes) {
     const copies = await Copy.find({ homeId: h._id }).lean();
@@ -103,8 +106,8 @@ const homeInvCols = [
   { key: 'available', label: 'Available', type: 'int' }, { key: 'issued', label: 'Issued', type: 'int' }, { key: 'lost', label: 'Lost', type: 'int' },
 ];
 
-async function homeCirculationReport({ from, to }) {
-  const homes = await Home.find().sort({ name: 1 }).lean();
+async function homeCirculationReport({ from, to, homeId }) {
+  const homes = await (homeId ? Home.find({ _id: homeId }) : Home.find()).sort({ name: 1 }).lean();
   const rows = [];
   for (const h of homes) {
     const copies = await Copy.find({ homeId: h._id }).lean();
@@ -137,18 +140,20 @@ const userHistCols = [
   { key: 'dueDate', label: 'Due date' }, { key: 'returnedDate', label: 'Returned' }, { key: 'status', label: 'Status' }, { key: 'renewed', label: 'Renewed' },
 ];
 
-async function inventoryReport() {
+async function inventoryReport({ homeId } = {}) {
   const items = await Item.find().lean();
-  const copies = await Copy.find().lean();
+  const copies = await (homeId ? Copy.find({ homeId }) : Copy.find()).lean();
   const byItem = {};
   for (const c of copies) (byItem[String(c.itemId)] ||= []).push(c);
-  const rows = items.map((i) => {
+  let rows = items.map((i) => {
     const cs = byItem[String(i._id)] || [];
     return {
       title: i.title, author: i.author || '—', type: i.itemType, copies: cs.length,
       available: cs.filter((c) => c.status === 'available').length, isActive: i.isActive ? 'Active' : 'Archived',
     };
   });
+  // When scoped to one home, a title with zero copies there is noise, not inventory — drop it.
+  if (homeId) rows = rows.filter((r) => r.copies > 0);
   return { title: 'Inventory', columns: invCols, rows, range: { from: '—', to: '—' } };
 }
 const invCols = [
