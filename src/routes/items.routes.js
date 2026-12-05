@@ -4,7 +4,7 @@ const Item = require('../models/Item');
 const Copy = require('../models/Copy');
 const Feedback = require('../models/Feedback');
 const inventoryService = require('../services/inventoryService');
-const { requireAuth, requireAdmin } = require('../middleware/auth');
+const { requireAuth, requireStaff } = require('../middleware/auth');
 const { Errors } = require('../lib/errors');
 
 // A resized/compressed JPEG data: URI from the browser's canvas (see Add/Edit Item in app.js) comes
@@ -59,7 +59,7 @@ router.get('/:id', async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
-router.post('/', requireAuth, requireAdmin, async (req, res, next) => {
+router.post('/', requireAuth, requireStaff, async (req, res, next) => {
   try {
     const { itemType, title, isbn } = req.body || {};
     if (!itemType) throw Errors.badRequest('Please choose an item type.');
@@ -71,18 +71,26 @@ router.post('/', requireAuth, requireAdmin, async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
-router.patch('/:id', requireAuth, requireAdmin, async (req, res, next) => {
+router.patch('/:id', requireAuth, requireStaff, async (req, res, next) => {
   try {
     checkPhotoSize(req.body);
+    // A sub-admin may only edit a shared title's metadata if at least one copy of it lives at their
+    // home — titles themselves have no single home, but this keeps them from reaching into a title
+    // that's purely another home's collection.
+    if (req.scopeHomeId) {
+      const hasCopyHere = await Copy.exists({ itemId: req.params.id, homeId: req.scopeHomeId });
+      if (!hasCopyHere) throw Errors.forbidden('You can only edit titles that have at least one copy at your assigned home.');
+    }
     res.json({ item: await inventoryService.updateItem(req.user, req.params.id, req.body || {}) });
   } catch (err) { next(err); }
 });
 
-router.post('/:id/copies', requireAuth, requireAdmin, async (req, res, next) => {
+router.post('/:id/copies', requireAuth, requireStaff, async (req, res, next) => {
   try {
-    const { homeId, count } = req.body || {};
-    if (!homeId) throw Errors.badRequest('Please choose a home/library location.');
-    const copies = await inventoryService.addCopies(req.user, req.params.id, req.body);
+    const body = { ...req.body };
+    if (req.scopeHomeId) body.homeId = req.scopeHomeId; // a sub-admin can only ever add copies to their own home
+    if (!body.homeId) throw Errors.badRequest('Please choose a home/library location.');
+    const copies = await inventoryService.addCopies(req.user, req.params.id, body);
     res.status(201).json({ copies, count: copies.length });
   } catch (err) { next(err); }
 });
