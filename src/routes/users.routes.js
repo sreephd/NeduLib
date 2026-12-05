@@ -1,5 +1,6 @@
 'use strict';
 const router = require('express').Router();
+const validator = require('validator');
 const User = require('../models/User');
 const Payment = require('../models/Payment');
 const Loan = require('../models/Loan');
@@ -145,6 +146,41 @@ router.delete('/:id', requireAuth, requireAdmin, async (req, res, next) => {
     u.deletedBy = req.user._id;
     await u.save();
     await logAudit({ actor: req.user, action: 'user.deleted', entityType: 'user', entityId: u._id, oldValue, newValue: { status: 'deleted' } });
+    res.json({ user: stripSecrets(u.toObject()) });
+  } catch (err) { next(err); }
+});
+
+/** Admin-only: directly correct a member's email or library user number — e.g. a typo at
+ *  registration, or a mis-assigned/duplicate number spotted later — without going through any other
+ *  flow. Kept main-admin-only like role changes and deletion, since both fields are otherwise
+ *  system-managed (email normally only changes via the member's own profile; libraryUserNumber is
+ *  normally only assigned once, at approval). Reached from the All Users bulk-selection toolbar. */
+router.patch('/:id/admin-edit', requireAuth, requireAdmin, async (req, res, next) => {
+  try {
+    const { email, libraryUserNumber } = req.body || {};
+    if (email === undefined && libraryUserNumber === undefined) {
+      throw Errors.badRequest('Please provide an email or library user number to update.');
+    }
+    const u = await User.findById(req.params.id);
+    if (!u) throw Errors.notFound('That member was not found.');
+    const oldValue = { email: u.email, libraryUserNumber: u.libraryUserNumber };
+    const newValue = {};
+    if (email !== undefined) {
+      const trimmed = String(email).trim().toLowerCase();
+      if (!trimmed || !validator.isEmail(trimmed)) throw Errors.badRequest('Please enter a valid email address.');
+      u.email = trimmed;
+      newValue.email = trimmed;
+    }
+    if (libraryUserNumber !== undefined) {
+      const trimmed = String(libraryUserNumber).trim();
+      if (!trimmed) throw Errors.badRequest('Library user number cannot be blank — use Delete instead if this member should no longer have one.');
+      const clash = await User.findOne({ libraryUserNumber: trimmed, _id: { $ne: u._id } }).lean();
+      if (clash) throw Errors.conflict('That library user number is already assigned to someone else.', 'DUPLICATE');
+      u.libraryUserNumber = trimmed;
+      newValue.libraryUserNumber = trimmed;
+    }
+    await u.save();
+    await logAudit({ actor: req.user, action: 'user.admin_edited', entityType: 'user', entityId: u._id, oldValue, newValue });
     res.json({ user: stripSecrets(u.toObject()) });
   } catch (err) { next(err); }
 });
