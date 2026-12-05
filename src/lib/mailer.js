@@ -1,6 +1,7 @@
 'use strict';
 const nodemailer = require('nodemailer');
 const config = require('../config');
+const MailLog = require('../models/MailLog');
 
 /* =======================================================================================
    Notification provider adapter. The rest of the app calls Notify.email(...)/Notify.sms(...)
@@ -52,6 +53,9 @@ function wrapHtml(title, bodyHtml) {
     </div></body></html>`;
 }
 
+/** Every attempt — success or failure — is written to MailLog (see that model's comment for why).
+ *  That write itself is best-effort: if Mongo is briefly unavailable, the email still gets sent (or
+ *  not) exactly as before, it just won't have a retry record for this one attempt. */
 async function sendMail({ to, subject, title, bodyHtml }) {
   const html = wrapHtml(title || subject, bodyHtml);
   const t = transporter();
@@ -61,11 +65,47 @@ async function sendMail({ to, subject, title, bodyHtml }) {
   }
   try {
     const info = await t.sendMail({ from: config.mailFrom, to, subject, html });
+    MailLog.create({ to, subject, html, status: 'sent', attempts: 1, sentAt: new Date() }).catch(() => {});
     return { delivered: true, messageId: info.messageId };
   } catch (err) {
-    console.error('[mailer] send failed:', err.message);
+    // Full error object (not just .message) to the console — a Gmail auth failure, a DNS problem,
+    // and a timeout all look identical from .message alone, and distinguishing them is the whole
+    // point of being able to diagnose "why is mail slow/failing" from Render's logs.
+    console.error('[mailer] send failed:', err);
+    MailLog.create({ to, subject, html, status: 'failed', attempts: 1, lastError: String(err && err.message || err) }).catch(() => {});
     return { delivered: false, error: err.message };
   }
+}
+
+const MAX_MAIL_ATTEMPTS = 6;
+
+/** Re-attempts every not-yet-sent MailLog row that hasn't already hit the attempt ceiling. Safe to
+ *  call as often as you like — a row already `status:'sent'` is never touched again, and each retry
+ *  updates the same row rather than creating a new one. Wired into server.js to run automatically
+ *  every few minutes, so a mail that failed because of a transient SMTP/network hiccup gets delivered
+ *  on its own without anyone needing to notice or do anything. */
+async function retryFailedMail() {
+  const t = transporter();
+  if (!t) return { attempted: 0, sent: 0 }; // no SMTP configured — nothing to retry yet
+  const rows = await MailLog.find({ status: 'failed', attempts: { $lt: MAX_MAIL_ATTEMPTS } }).limit(50);
+  let sent = 0;
+  for (const row of rows) {
+    try {
+      const info = await t.sendMail({ from: config.mailFrom, to: row.to, subject: row.subject, html: row.html });
+      row.status = 'sent';
+      row.sentAt = new Date();
+      row.attempts += 1;
+      await row.save();
+      sent++;
+      console.log(`[mailer] retry succeeded for "${row.subject}" to ${row.to} (attempt ${row.attempts})`);
+    } catch (err) {
+      row.attempts += 1;
+      row.lastError = String(err && err.message || err);
+      await row.save();
+    }
+  }
+  if (rows.length) console.log(`[mailer] retry pass: ${sent}/${rows.length} delivered`);
+  return { attempted: rows.length, sent };
 }
 
 const Notify = {
@@ -155,4 +195,4 @@ function fmtStamp(d) {
   catch (e) { return ''; }
 }
 
-module.exports = { Notify, sendMail };
+module.exports = { Notify, sendMail, retryFailedMail };
