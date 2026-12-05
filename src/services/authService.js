@@ -133,6 +133,7 @@ async function login(mobileInput, password) {
   if (user.status === 'pending') throw Errors.forbidden('Your account is still awaiting administrator approval. You will receive an email once it is granted.');
   if (user.status === 'suspended') throw Errors.forbidden('Your account has been suspended. Please contact an administrator.');
   if (user.status === 'rejected') throw Errors.forbidden('Your registration was not approved. Please contact an administrator.');
+  if (user.status === 'deleted') throw Errors.forbidden('This account no longer exists. Please contact an administrator.');
 
   const accessToken = signAccessToken(user);
   const refreshToken = signRefreshToken(user, 'na');
@@ -146,7 +147,7 @@ async function requestPasswordReset(mobileInput) {
   const mobile = normalizeMobile(mobileInput);
   if (!mobile) throw Errors.badRequest('Please enter a valid mobile number.');
   const user = await User.findOne({ mobile });
-  if (user && user.status !== 'rejected') {
+  if (user && user.status !== 'rejected' && user.status !== 'deleted') {
     const token = crypto.randomBytes(32).toString('hex');
     user.resetTokenHash = crypto.createHash('sha256').update(token).digest('hex');
     user.resetTokenExpires = new Date(Date.now() + 30 * 60 * 1000);
