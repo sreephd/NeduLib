@@ -8,6 +8,7 @@ const path = require('path');
 
 const config = require('./src/config');
 const { connectDb, fixLibraryUserNumberNulls } = require('./src/db');
+const { retryFailedMail } = require('./src/lib/mailer');
 const { attachUser } = require('./src/middleware/auth');
 const { apiLimiter } = require('./src/middleware/rateLimit');
 const { notFoundHandler, errorHandler } = require('./src/middleware/errorHandler');
@@ -77,6 +78,14 @@ async function main() {
   await fixLibraryUserNumberNulls().catch((err) => console.error('[migrate] libraryUserNumber fix failed:', err.message));
   const app = createApp();
   app.listen(config.port, () => console.log(`[nedulib] listening on port ${config.port} (${config.env})`));
+
+  // Automatic recovery for emails that failed to send (SMTP hiccup, transient network stall, etc.) —
+  // see src/models/MailLog.js and src/lib/mailer.js's retryFailedMail() for the full story. Runs
+  // every 10 minutes for as long as the process stays up; .unref() so it never keeps the process
+  // alive on its own (tests/CLI scripts that import server.js without calling main() are unaffected).
+  if (config.env !== 'test') {
+    setInterval(() => { retryFailedMail().catch((err) => console.error('[mailer] retry pass failed:', err.message)); }, 10 * 60 * 1000).unref();
+  }
 }
 
 if (require.main === module) {
