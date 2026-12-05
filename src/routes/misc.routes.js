@@ -12,7 +12,8 @@ const Fine = require('../models/Fine');
 const Home = require('../models/Home');
 const Category = require('../models/Category');
 const { getPolicy, Policy } = require('../models/Policy');
-const { requireAuth, requireAdmin } = require('../middleware/auth');
+const { requireAuth, requireAdmin, requireStaff } = require('../middleware/auth');
+const { homeCopyCodes, homeUserIds } = require('../lib/scope');
 const { todayLocal } = require('../lib/time');
 const { logAudit } = require('../lib/audit');
 const { Errors } = require('../lib/errors');
@@ -93,33 +94,51 @@ router.get('/site-feedback', requireAuth, requireAdmin, async (_req, res, next) 
 });
 
 // ---- admin dashboard stats ----
-router.get('/stats', requireAuth, requireAdmin, async (_req, res, next) => {
+router.get('/stats', requireAuth, requireStaff, async (req, res, next) => {
   try {
     const today = todayLocal();
+    const scope = req.scopeHomeId; // null for a full admin, else the sub-admin's one home
+    const copyFilter = scope ? { homeId: scope } : {};
+    const loanCodeFilter = scope ? { copyId: { $in: await homeCopyCodes(scope) } } : {};
+    const userHomeFilter = scope ? { homeId: scope } : {};
+    const scopedUserIds = scope ? await homeUserIds(scope) : null;
+    const itemIdsAtHome = scope ? await Copy.distinct('itemId', copyFilter) : null;
+
     const [totalItems, totalCopies, available, issued, overdue, activeUsers, pendingUsers] = await Promise.all([
-      Item.countDocuments({ isActive: true }),
-      Copy.countDocuments(),
-      Copy.countDocuments({ status: 'available' }),
-      Copy.countDocuments({ status: 'issued' }),
-      Loan.countDocuments({ status: 'active', dueDate: { $lt: today } }),
-      User.countDocuments({ status: 'active' }),
-      User.countDocuments({ status: 'pending' }),
+      scope ? Item.countDocuments({ isActive: true, _id: { $in: itemIdsAtHome } }) : Item.countDocuments({ isActive: true }),
+      Copy.countDocuments(copyFilter),
+      Copy.countDocuments({ ...copyFilter, status: 'available' }),
+      Copy.countDocuments({ ...copyFilter, status: 'issued' }),
+      Loan.countDocuments({ status: 'active', dueDate: { $lt: today }, ...loanCodeFilter }),
+      User.countDocuments({ status: 'active', ...userHomeFilter }),
+      User.countDocuments({ status: 'pending', ...userHomeFilter }),
     ]);
-    const outstandingFinesAgg = await Fine.aggregate([{ $match: { status: 'unpaid' } }, { $group: { _id: null, total: { $sum: '$amount' }, count: { $sum: 1 } } }]);
+    const outstandingFinesAgg = await Fine.aggregate([
+      { $match: { status: 'unpaid', ...(scope ? { userId: { $in: scopedUserIds.map((id) => new (require('mongoose').Types.ObjectId)(id)) } } : {}) } },
+      { $group: { _id: null, total: { $sum: '$amount' }, count: { $sum: 1 } } },
+    ]);
     const outstandingFines = outstandingFinesAgg[0] || { total: 0, count: 0 };
 
-    const homes = await Home.find().lean();
-    const copiesByHome = await Copy.aggregate([{ $group: { _id: '$homeId', count: { $sum: 1 } } }]);
-    const homeMap = Object.fromEntries(homes.map((h) => [String(h._id), h.name]));
-    const itemsByHome = copiesByHome.map((r) => ({ home: homeMap[String(r._id)] || 'Unknown', count: r.count }));
+    const homes = scope ? await Home.find({ _id: scope }).lean() : await Home.find().lean();
+    let itemsByHome;
+    if (scope) {
+      itemsByHome = [{ home: homes[0]?.name || 'Your home', count: totalCopies }];
+    } else {
+      const copiesByHome = await Copy.aggregate([{ $group: { _id: '$homeId', count: { $sum: 1 } } }]);
+      const homeMap = Object.fromEntries(homes.map((h) => [String(h._id), h.name]));
+      itemsByHome = copiesByHome.map((r) => ({ home: homeMap[String(r._id)] || 'Unknown', count: r.count }));
+    }
 
     const categories = await Category.find().lean();
-    const itemsByCategoryAgg = await Item.aggregate([{ $match: { isActive: true } }, { $group: { _id: '$categoryId', count: { $sum: 1 } } }]);
+    const itemsByCategoryAgg = await Item.aggregate([
+      { $match: { isActive: true, ...(scope ? { _id: { $in: itemIdsAtHome } } : {}) } },
+      { $group: { _id: '$categoryId', count: { $sum: 1 } } },
+    ]);
     const catMap = Object.fromEntries(categories.map((c) => [String(c._id), c.name]));
     const itemsByCategory = itemsByCategoryAgg.map((r) => ({ category: catMap[String(r._id)] || 'Uncategorized', count: r.count }));
 
-    const recentIssues = await Loan.find().sort({ createdAt: -1 }).limit(8).populate('itemId', 'title').populate('userId', 'fullName').lean();
-    const recentReturns = await Loan.find({ status: 'returned' }).sort({ returnedAt: -1 }).limit(8).populate('itemId', 'title').populate('userId', 'fullName').lean();
+    const recentIssues = await Loan.find(loanCodeFilter).sort({ createdAt: -1 }).limit(8).populate('itemId', 'title').populate('userId', 'fullName').lean();
+    const recentReturns = await Loan.find({ status: 'returned', ...loanCodeFilter }).sort({ returnedAt: -1 }).limit(8).populate('itemId', 'title').populate('userId', 'fullName').lean();
 
     // 6-month monthly issues/returns trend
     const monthly = [];
@@ -127,8 +146,8 @@ router.get('/stats', requireAuth, requireAdmin, async (_req, res, next) => {
       const d = new Date(); d.setMonth(d.getMonth() - i);
       const ym = d.toISOString().slice(0, 7);
       const [iCount, rCount] = await Promise.all([
-        Loan.countDocuments({ issuedDate: { $regex: `^${ym}` } }),
-        Loan.countDocuments({ status: 'returned', returnedDate: { $regex: `^${ym}` } }),
+        Loan.countDocuments({ issuedDate: { $regex: `^${ym}` }, ...loanCodeFilter }),
+        Loan.countDocuments({ status: 'returned', returnedDate: { $regex: `^${ym}` }, ...loanCodeFilter }),
       ]);
       monthly.push({ month: ym, issues: iCount, returns: rCount });
     }
