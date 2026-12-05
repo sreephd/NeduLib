@@ -81,6 +81,7 @@ function publicUser(u) {
   return {
     id: u._id, fullName: u.fullName, mobile: u.mobile, email: u.email, role: u.role, status: u.status,
     libraryUserNumber: u.libraryUserNumber, homeId: u.homeId, address: u.address, activeLoanCount: u.activeLoanCount,
+    manageHomeId: u.manageHomeId || null,
   };
 }
 
