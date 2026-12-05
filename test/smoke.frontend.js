@@ -219,7 +219,42 @@ async function run() {
   ];
   for (const c of formChecks) await checkFormSubmits(c.label, c.hash, c);
 
-  const totalChecks = publicPages.length + memberPages.length + adminPages.length + subadminPages.length + formChecks.length;
+  /* ---------------------------------------------------------------------------------------------
+     USERS BULK-SELECTION TOOLBAR CHECK. Confirms the checkbox + top-toolbar flow added for admin
+     "Edit email" actually wires up and reaches the real endpoint — not just that the page renders
+     (checkPage above already proves that), the same "click it for real" reasoning as the form-submit
+     checks above. */
+  async function checkUsersBulkEditEmail() {
+    global.__asAdmin = true;
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    let apiCalled = false;
+    page.on('request', (req) => { if (req.url().includes('/admin-edit') && req.method() === 'PATCH') apiCalled = true; });
+    await page.route('**/fonts.googleapis.com/**', (route) => route.fulfill({ status: 200, contentType: 'text/css', body: '' }));
+    await page.route('**/api/**', async (route) => {
+      const req = route.request();
+      try { const body = fixtureFor(req.method(), req.url()); await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) }); }
+      catch (e) { await route.fulfill({ status: e.status || 500, contentType: 'application/json', body: JSON.stringify({ error: { code: 'ERR', message: e.message } }) }); }
+    });
+    await page.goto(`${base}/#/admin/users/all`, { waitUntil: 'networkidle' });
+    await page.waitForTimeout(300);
+    await page.check('.user-check >> nth=0').catch(() => {});
+    await page.click('#users-bulk-edit-email').catch(() => {});
+    await page.waitForTimeout(150);
+    await page.fill('#edit-field-value', 'updated@example.com').catch(() => {});
+    await page.click('#user-field-edit-save').catch(() => {});
+    await page.waitForTimeout(300);
+    if (!apiCalled) {
+      failures++;
+      console.log('FAIL [admin] users bulk "Edit email" — the admin-edit endpoint was never called');
+    } else {
+      console.log('ok   [admin] users bulk "Edit email" reaches PATCH /api/users/:id/admin-edit');
+    }
+    await context.close();
+  }
+  await checkUsersBulkEditEmail();
+
+  const totalChecks = publicPages.length + memberPages.length + adminPages.length + subadminPages.length + formChecks.length + 1;
   await browser.close();
   server.close();
   console.log(`\n${failures ? 'FAILED' : 'ALL PASSED'}: ${totalChecks - failures}/${totalChecks} checks clean`);
