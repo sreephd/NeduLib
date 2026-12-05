@@ -24,7 +24,10 @@ const POLICY = { loanDays: 30, maxActiveLoans: 3, finePerDay: 5, renewalDays: 5,
 const ITEM = { _id: ITEM_ID, itemType: 'book', title: 'Introduction to Algorithms', author: 'Cormen', isActive: true, copyCount: 2, availableCount: 1 };
 const COPY = { _id: 'KPM00001', itemId: ITEM_ID, homeId: HOME_ID, status: 'available', condition: 'Good' };
 const MEMBER_USER = { id: USER_ID, _id: USER_ID, fullName: 'Test Member', mobile: '+919876543210', email: 't@example.com', role: 'user', status: 'active', libraryUserNumber: 'NEDU_0001', activeLoanCount: 1, homeId: HOME_ID };
-const ADMIN_USER = { id: USER_ID, _id: USER_ID, fullName: 'Admin Person', mobile: '+919876500000', email: 'admin@example.com', role: 'admin', status: 'active', libraryUserNumber: 'NEDU_0002', activeLoanCount: 0 };
+const ADMIN_USER = { id: USER_ID, _id: USER_ID, fullName: 'Admin Person', mobile: '+919876500000', email: 'admin@example.com', role: 'admin', status: 'active', libraryUserNumber: 'NEDU_0002', activeLoanCount: 0, manageHomeId: null };
+// A sub-admin session — exercises the scoped admin pages (same views as a full admin, minus Audit
+// Logs/Library Policies/Homes-Locations, which the sidebar and router both hide for this role).
+const SUBADMIN_USER = { id: USER_ID, _id: USER_ID, fullName: 'Sub Admin Person', mobile: '+919876500001', email: 'subadmin@example.com', role: 'subadmin', status: 'active', libraryUserNumber: 'NEDU_0003', activeLoanCount: 0, manageHomeId: HOME_ID };
 const LOAN = { _id: LOAN_ID, copyId: 'KPM00001', itemId: { _id: ITEM_ID, title: ITEM.title, itemType: 'book' }, userId: { _id: USER_ID, fullName: 'Test Member', libraryUserNumber: 'NEDU_0001', mobile: '+919876543210' }, status: 'active', issuedDate: '2026-11-01', dueDate: '2026-12-01', renewalCount: 0 };
 // A second, already-returned loan with no review yet — exercises the Quick Book Review dropdown
 // (GET /api/loans/mine -> status:'returned' && !feedbackGiven is what Views.feedbackForm filters on).
@@ -41,7 +44,12 @@ function fixtureFor(method, url) {
   if (p === '/api/homes') return { homes: [HOME] };
   if (p === '/api/categories') return { categories: [CATEGORY] };
   if (p === '/api/policy') return { policy: POLICY };
-  if (p === '/api/auth/me') return global.__asAdmin ? { user: ADMIN_USER } : global.__asAdmin === false ? { user: MEMBER_USER } : (() => { const e = new Error('unauth'); e.status = 401; throw e; })();
+  if (p === '/api/auth/me') {
+    if (global.__asAdmin === 'subadmin') return { user: SUBADMIN_USER };
+    if (global.__asAdmin === true) return { user: ADMIN_USER };
+    if (global.__asAdmin === false) return { user: MEMBER_USER };
+    const e = new Error('unauth'); e.status = 401; throw e;
+  }
   if (p === '/api/items' && method === 'GET') return { items: [ITEM], total: 1 };
   if (match('/api/items') && method === 'GET') return { item: ITEM, copies: [{ ...COPY, homeId: HOME }] };
   if (p.startsWith('/api/copies/') && method === 'GET') return { copy: COPY, item: ITEM, home: HOME };
@@ -147,6 +155,15 @@ async function run() {
   ];
   for (const hash of adminPages) await checkPage('admin', hash, { asAdmin: true });
 
+  // A sub-admin sees the same scoped pages (never the main-admin-only ones — those are covered by a
+  // router/sidebar guard, not re-tested here) with no console errors.
+  const subadminPages = [
+    '/admin', '/admin/inventory/add', '/admin/inventory/items', '/admin/inventory/copies', '/admin/inventory/scan',
+    '/admin/return', '/admin/loans/all', '/admin/users/all', '/admin/users/pending', '/admin/fines', '/admin/payments',
+    '/admin/reports/issues',
+  ];
+  for (const hash of subadminPages) await checkPage('subadmin', hash, { asAdmin: 'subadmin' });
+
   /* ---------------------------------------------------------------------------------------------
      REAL FORM SUBMISSION CHECKS. The page-load checks above only prove each view renders without
      throwing — they never click Submit, so a form whose JS never actually wires up (e.g. a
@@ -202,7 +219,7 @@ async function run() {
   ];
   for (const c of formChecks) await checkFormSubmits(c.label, c.hash, c);
 
-  const totalChecks = publicPages.length + memberPages.length + adminPages.length + formChecks.length;
+  const totalChecks = publicPages.length + memberPages.length + adminPages.length + subadminPages.length + formChecks.length;
   await browser.close();
   server.close();
   console.log(`\n${failures ? 'FAILED' : 'ALL PASSED'}: ${totalChecks - failures}/${totalChecks} checks clean`);
