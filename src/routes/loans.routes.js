@@ -1,9 +1,11 @@
 'use strict';
 const router = require('express').Router();
 const Loan = require('../models/Loan');
+const Copy = require('../models/Copy');
 const Feedback = require('../models/Feedback');
 const circulation = require('../services/circulationService');
-const { requireAuth, requireAdmin } = require('../middleware/auth');
+const { requireAuth, requireStaff } = require('../middleware/auth');
+const { homeCopyCodes, assertInScope } = require('../lib/scope');
 const { todayLocal } = require('../lib/time');
 const { logAudit } = require('../lib/audit');
 const { Errors } = require('../lib/errors');
@@ -16,20 +18,42 @@ router.post('/checkout', requireAuth, async (req, res, next) => {
   try { res.json(await circulation.checkout(req.user._id, (req.body?.code || '').toUpperCase())); } catch (err) { next(err); }
 });
 
-router.post('/return-preview', requireAuth, requireAdmin, async (req, res, next) => {
-  try { res.json(await circulation.returnPreview((req.body?.code || '').toUpperCase())); } catch (err) { next(err); }
+/** Shared pre-check for the three admin circulation actions below: a sub-admin may only act on a
+ *  copy that belongs to their assigned home — checked up front, before the service call, so a
+ *  scoped admin can never start (or half-complete) a return/mark-lost on another home's item. */
+async function assertCodeInScope(req, code) {
+  if (!req.scopeHomeId) return;
+  const copy = await Copy.findById(code).lean();
+  if (!copy) return; // let the service's own not-found error fire
+  assertInScope(req, copy.homeId, 'That copy does not belong to your assigned home.');
+}
+
+router.post('/return-preview', requireAuth, requireStaff, async (req, res, next) => {
+  try {
+    const code = (req.body?.code || '').toUpperCase();
+    await assertCodeInScope(req, code);
+    res.json(await circulation.returnPreview(code));
+  } catch (err) { next(err); }
 });
 
-router.post('/return', requireAuth, requireAdmin, async (req, res, next) => {
-  try { res.json(await circulation.returnItem(req.user, (req.body?.code || '').toUpperCase(), req.body?.note)); } catch (err) { next(err); }
+router.post('/return', requireAuth, requireStaff, async (req, res, next) => {
+  try {
+    const code = (req.body?.code || '').toUpperCase();
+    await assertCodeInScope(req, code);
+    res.json(await circulation.returnItem(req.user, code, req.body?.note));
+  } catch (err) { next(err); }
 });
 
 router.post('/:id/renew', requireAuth, async (req, res, next) => {
   try { res.json(await circulation.renew(req.user._id, req.params.id)); } catch (err) { next(err); }
 });
 
-router.post('/mark-lost', requireAuth, requireAdmin, async (req, res, next) => {
-  try { res.json({ copy: await circulation.markLost(req.user, (req.body?.code || '').toUpperCase(), req.body?.remarks) }); } catch (err) { next(err); }
+router.post('/mark-lost', requireAuth, requireStaff, async (req, res, next) => {
+  try {
+    const code = (req.body?.code || '').toUpperCase();
+    await assertCodeInScope(req, code);
+    res.json({ copy: await circulation.markLost(req.user, code, req.body?.remarks) });
+  } catch (err) { next(err); }
 });
 
 /** A member leaves at least one line of feedback about a title they've returned — only once per
@@ -61,7 +85,7 @@ router.get('/mine', requireAuth, async (req, res, next) => {
 });
 
 /** Admin list, filterable by status: all | active | overdue | due_soon | returned | lost */
-router.get('/', requireAuth, requireAdmin, async (req, res, next) => {
+router.get('/', requireAuth, requireStaff, async (req, res, next) => {
   try {
     const status = req.query.status || 'all';
     const today = todayLocal();
@@ -71,6 +95,10 @@ router.get('/', requireAuth, requireAdmin, async (req, res, next) => {
     else if (status === 'lost') q = { status: 'lost' };
     else if (status === 'overdue') q = { status: 'active', dueDate: { $lt: today } };
     else if (status === 'due_soon') q = { status: 'active', dueDate: { $gte: today } };
+    if (req.scopeHomeId) {
+      const codes = await homeCopyCodes(req.scopeHomeId);
+      q.copyId = { $in: codes };
+    }
     const loans = await Loan.find(q).sort({ createdAt: -1 }).limit(500)
       .populate('itemId', 'title itemType').populate('userId', 'fullName libraryUserNumber mobile').lean();
     res.json({ loans, today });
