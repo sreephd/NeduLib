@@ -1650,15 +1650,94 @@ function homeNameById(id) { const h = State.homes.find((x) => x._id === id); ret
 Views.admin.users = async ({ status }) => {
   const q = status === "all" ? "" : `?status=${status}`;
   const { users } = await Api.get(`/api/users${q}`);
-  const content = `<div class="table-wrap"><table><thead><tr><th>Name</th><th>Mobile</th><th>Email</th><th>Library #</th><th>Home</th><th>Role</th><th>Status</th><th>Registration fee</th><th></th></tr></thead><tbody>
-    ${users.map((u) => `<tr><td>${esc(u.fullName)}</td><td class="mono">${esc(u.mobile)}</td><td>${esc(u.email)}</td><td class="mono">${esc(u.libraryUserNumber||"—")}</td>
+  // Bulk checkbox selection (Delete / Edit email / Edit library ID from one toolbar) is a main-admin
+  // tool only — a sub-admin never gets to delete or hand-edit these fields, same restriction as the
+  // individual Delete/Make-admin buttons in userRowActions() below.
+  const canBulk = isAdmin();
+  const content = `
+    ${canBulk ? `<div class="toolbar" id="users-bulk-toolbar">
+      <span class="small muted" id="users-bulk-count">0 selected</span>
+      <button class="btn btn-outline btn-sm" type="button" id="users-bulk-delete">Delete</button>
+      <button class="btn btn-outline btn-sm" type="button" id="users-bulk-edit-email">Edit email</button>
+      <button class="btn btn-outline btn-sm" type="button" id="users-bulk-edit-libnum">Edit library ID</button>
+    </div>` : ""}
+    <div class="table-wrap"><table><thead><tr>
+      ${canBulk ? `<th><input type="checkbox" id="users-select-all"></th>` : ""}
+      <th>Name</th><th>Mobile</th><th>Email</th><th>Library #</th><th>Home</th><th>Role</th><th>Status</th><th>Registration fee</th><th></th></tr></thead><tbody>
+    ${users.map((u) => `<tr data-user-row="${u._id}">
+      ${canBulk ? `<td><input type="checkbox" class="user-check" value="${u._id}" data-name="${esc(u.fullName)}" data-email="${esc(u.email)}" data-libnum="${esc(u.libraryUserNumber||"")}" ${u.status==="deleted"?"disabled":""}></td>` : ""}
+      <td>${esc(u.fullName)}</td><td class="mono">${esc(u.mobile)}</td><td class="mono user-email-cell">${esc(u.email)}</td><td class="mono user-libnum-cell">${esc(u.libraryUserNumber||"—")}</td>
       <td class="small">${esc(homeNameById(u.homeId) || "—")}</td>
       <td>${roleBadgeHtml(u)}</td>
       <td>${statusBadgeHtml(u.status)}</td>
       <td>${registrationFeeCellHtml(u.registrationPayment)}</td>
       <td>${userRowActions(u)}</td></tr>`).join("")}
   </tbody></table></div>${users.length ? "" : '<div class="empty-state">No users in this view.</div>'}`;
+  if (canBulk) setTimeout(() => wireUsersBulkToolbar(), 0);
   return adminShell(content, USER_STATUS_TITLES[status] || "Users");
+};
+function wireUsersBulkToolbar() {
+  const selectAll = document.getElementById("users-select-all");
+  const countEl = document.getElementById("users-bulk-count");
+  const checks = () => [...document.querySelectorAll(".user-check")];
+  const checked = () => checks().filter((c) => c.checked);
+  function updateCount() {
+    const n = checked().length;
+    countEl.textContent = n === 1 ? "1 selected" : `${n} selected`;
+  }
+  selectAll.addEventListener("change", (e) => { checks().forEach((c) => { if (!c.disabled) c.checked = e.target.checked; }); updateCount(); });
+  document.querySelectorAll(".user-check").forEach((c) => c.addEventListener("change", updateCount));
+  document.getElementById("users-bulk-delete").addEventListener("click", async () => {
+    const rows = checked();
+    if (!rows.length) return Toast.error("Select at least one user first.");
+    const names = rows.map((c) => c.dataset.name).join(", ");
+    const plural = rows.length > 1;
+    const subject = plural ? `these ${rows.length} members` : names;
+    const pronoun = plural ? "Their accounts will" : "Their account will";
+    if (!(await confirmDialog(`Delete ${subject}? ${pronoun} be deactivated and hidden from this list, but borrowing/fine history is kept. This can be undone from Restore while the account is still visible here.`, { danger: true, confirmLabel: "Delete" }))) return;
+    let okCount = 0;
+    for (const c of rows) {
+      try {
+        await Api.del(`/api/users/${c.value}`);
+        const row = document.querySelector(`tr[data-user-row="${c.value}"]`);
+        if (row) row.remove();
+        okCount++;
+      } catch (err) { Toast.error(`${c.dataset.name}: ${friendlyError(err)}`); }
+    }
+    if (okCount) Toast.ok(okCount === 1 ? "Member deleted." : `${okCount} members deleted.`);
+    updateCount();
+    const tbody = document.querySelector(".table-wrap tbody");
+    if (tbody && !tbody.querySelector("tr")) Router.resolve();
+  });
+  document.getElementById("users-bulk-edit-email").addEventListener("click", () => {
+    const rows = checked();
+    if (rows.length !== 1) return Toast.error("Please select exactly one user to edit their email.");
+    openUserFieldEditModal(rows[0].value, rows[0].dataset.name, "email", rows[0].dataset.email);
+  });
+  document.getElementById("users-bulk-edit-libnum").addEventListener("click", () => {
+    const rows = checked();
+    if (rows.length !== 1) return Toast.error("Please select exactly one user to edit their library ID.");
+    openUserFieldEditModal(rows[0].value, rows[0].dataset.name, "libraryUserNumber", rows[0].dataset.libnum);
+  });
+}
+window.openUserFieldEditModal = (userId, fullName, field, currentValue) => {
+  const label = field === "email" ? "Email address" : "Library user number";
+  const inputType = field === "email" ? "email" : "text";
+  Modal.open(`
+    <div class="modal-head"><h3 style="margin:0">Edit ${esc(label.toLowerCase())}</h3><button class="btn btn-ghost btn-sm" onclick="Modal.close()">✕</button></div>
+    <div class="modal-body">
+      <p class="small muted">${esc(fullName)}</p>
+      <div class="form-group"><label>${label}</label><input type="${inputType}" id="edit-field-value" value="${esc(currentValue||"")}" required></div>
+    </div>
+    <div class="modal-foot"><button class="btn btn-ghost" onclick="Modal.close()">Cancel</button><button class="btn btn-primary" id="user-field-edit-save" onclick="confirmUserFieldEdit('${userId}','${field}')">Save</button></div>`);
+};
+window.confirmUserFieldEdit = async (userId, field) => {
+  const value = document.getElementById("edit-field-value").value.trim();
+  if (!value) { Toast.error("This field can't be blank."); return; }
+  try {
+    await Api.patch(`/api/users/${userId}/admin-edit`, { [field]: value });
+    Modal.close(); Toast.ok("Updated."); Router.resolve();
+  } catch (err) { Toast.error(friendlyError(err)); }
 };
 function roleBadgeHtml(u) {
   if (u.role === "admin") return `<span class="badge badge-gold">admin</span>`;
@@ -1680,21 +1759,27 @@ function userRowActions(u) {
   const btns = [];
   if (u.status === "deleted") {
     if (isAdmin()) btns.push(`<button class="btn btn-sm btn-outline" onclick="restoreUser('${u._id}')">Restore</button>`);
-    return btns.join(" ");
+    return `<div class="row-actions">${btns.join(" ")}</div>`;
   }
   if (u.status === "pending") { btns.push(`<button class="btn btn-sm btn-primary" onclick="approveUser('${u._id}')">Approve</button>`); btns.push(`<button class="btn btn-sm btn-outline" onclick="rejectUser('${u._id}')">Reject</button>`); }
   if (u.status === "active") btns.push(`<button class="btn btn-sm btn-outline" onclick="suspendUser('${u._id}')">Suspend</button>`);
   if (u.status === "suspended") btns.push(`<button class="btn btn-sm btn-outline" onclick="reactivateUser('${u._id}')">Reactivate</button>`);
   btns.push(`<button class="btn btn-sm btn-ghost" onclick="resendNotification('${u._id}')">Resend email</button>`);
   // Role changes and deletion are main-admin-only (see src/routes/users.routes.js) — a sub-admin
-  // viewing their own home's members never sees these, only the status actions above.
+  // viewing their own home's members never sees these, only the status actions above. Delete and
+  // Make admin/Demote are grouped into their own vertically-stacked pair (below, not inline with the
+  // row's other buttons) so the two most consequential actions stay visually aligned together.
+  let stack = "";
   if (isAdmin()) {
     if (u.role === "user" || u.role === "subadmin") btns.push(`<button class="btn btn-sm btn-ghost" onclick="openPromoteModal('${u._id}','${esc(u.fullName)}','${u.role}','${u.manageHomeId||""}')">${u.role==="subadmin"?"Change sub-admin home":"Make sub-admin"}</button>`);
     if (u.role === "subadmin") btns.push(`<button class="btn btn-sm btn-ghost" onclick="toggleRole('${u._id}','user')">Remove sub-admin</button>`);
-    if (u.status === "active" && u.role !== "subadmin") btns.push(`<button class="btn btn-sm btn-ghost" onclick="toggleRole('${u._id}','${u.role==='admin'?'user':'admin'}')">${u.role==='admin'?"Demote":"Make admin"}</button>`);
-    btns.push(`<button class="btn btn-sm btn-danger" onclick="deleteUser('${u._id}','${esc(u.fullName)}')">Delete</button>`);
+    const deleteBtn = `<button class="btn btn-sm btn-danger" onclick="deleteUser('${u._id}','${esc(u.fullName)}')">Delete</button>`;
+    const makeAdminBtn = (u.status === "active" && u.role !== "subadmin")
+      ? `<button class="btn btn-sm btn-ghost" onclick="toggleRole('${u._id}','${u.role==='admin'?'user':'admin'}')">${u.role==='admin'?"Demote":"Make admin"}</button>`
+      : "";
+    stack = `<div class="row-actions-stack">${deleteBtn}${makeAdminBtn}</div>`;
   }
-  return btns.join(" ");
+  return `<div class="row-actions">${btns.join(" ")}</div>${stack}`;
 }
 window.approveUser = async (id) => { try { const r = await Api.post(`/api/users/${id}/approve`); Toast.ok(`Approved — assigned ${r.user.libraryUserNumber}.`); Router.resolve(); } catch (err) { Toast.error(friendlyError(err)); } };
 window.rejectUser = async (id) => {
@@ -1712,8 +1797,18 @@ window.resendNotification = async (id) => {
   catch (err) { Toast.error(friendlyError(err)); }
 };
 window.deleteUser = async (id, name) => {
-  if (!(await confirmDialog(`Delete ${esc(name)}? Their account will be deactivated and hidden from these lists, but their borrowing/fine history is kept. This can be undone from this same screen.`, { danger: true, confirmLabel: "Delete" }))) return;
-  try { await Api.del(`/api/users/${id}`); Toast.ok("Member deleted."); Router.resolve(); } catch (err) { Toast.error(friendlyError(err)); }
+  if (!(await confirmDialog(`Delete ${esc(name)}? Their account will be deactivated and hidden from this list, but their borrowing/fine history is kept. This can be undone from Restore while the account is still visible here (e.g. by reopening this screen).`, { danger: true, confirmLabel: "Delete" }))) return;
+  try {
+    await Api.del(`/api/users/${id}`);
+    Toast.ok("Member deleted.");
+    // Removed straight from the current view rather than re-fetched — a deleted member should
+    // disappear immediately, not linger inline with a "deleted" badge. The record itself is left
+    // exactly as before (status:'deleted', restorable) — see users.routes.js.
+    const row = document.querySelector(`tr[data-user-row="${id}"]`);
+    if (row) row.remove(); else Router.resolve();
+    const tbody = document.querySelector(".table-wrap tbody");
+    if (tbody && !tbody.querySelector("tr")) Router.resolve();
+  } catch (err) { Toast.error(friendlyError(err)); }
 };
 window.restoreUser = async (id) => { try { await Api.post(`/api/users/${id}/restore`); Toast.ok("Member restored."); Router.resolve(); } catch (err) { Toast.error(friendlyError(err)); } };
 
