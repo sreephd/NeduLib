@@ -189,6 +189,10 @@ tbody tr:hover{background:var(--green-soft)}
 
 .empty-state{text-align:center;padding:48px 20px;color:var(--ink-faint)}
 
+/* ---------- row action groups (e.g. Users admin table) ---------- */
+.row-actions{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.row-actions-stack{display:flex;flex-direction:column;gap:6px;align-items:flex-start;margin-top:8px}
+
 /* ---------- scanner ---------- */
 .scanner-box{max-width:420px;margin:0 auto;text-align:center}
 .scanner-video-wrap{position:relative;border-radius:var(--radius);overflow:hidden;background:#000;aspect-ratio:1/1}
