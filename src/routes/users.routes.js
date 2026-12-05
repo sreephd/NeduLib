@@ -2,13 +2,17 @@
 const router = require('express').Router();
 const User = require('../models/User');
 const Payment = require('../models/Payment');
+const Loan = require('../models/Loan');
+const Home = require('../models/Home');
 const authService = require('../services/authService');
 const reportsService = require('../services/reportsService');
-const { requireAuth, requireAdmin } = require('../middleware/auth');
+const { requireAuth, requireAdmin, requireStaff } = require('../middleware/auth');
+const { assertInScope } = require('../lib/scope');
+const { Notify } = require('../lib/mailer');
 const { Errors } = require('../lib/errors');
 const { logAudit } = require('../lib/audit');
 
-router.get('/', requireAuth, requireAdmin, async (req, res, next) => {
+router.get('/', requireAuth, requireStaff, async (req, res, next) => {
   try {
     const q = {};
     if (req.query.status) q.status = req.query.status;
@@ -16,6 +20,9 @@ router.get('/', requireAuth, requireAdmin, async (req, res, next) => {
       const re = new RegExp(req.query.search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
       q.$or = [{ fullName: re }, { mobile: re }, { email: re }, { libraryUserNumber: re }];
     }
+    // A sub-admin only ever sees members whose own home association matches the home they manage —
+    // this always overrides any homeId the client might (mistakenly) send.
+    if (req.scopeHomeId) q.homeId = req.scopeHomeId;
     const users = await User.find(q).sort({ createdAt: -1 }).limit(500).lean();
     // Attach each member's registration-fee payment (if any), newest first, so Pending Verification
     // can show whether it's been paid/confirmed without a separate trip to Fines & Payments.
@@ -28,32 +35,40 @@ router.get('/', requireAuth, requireAdmin, async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
-router.get('/:id', requireAuth, requireAdmin, async (req, res, next) => {
+router.get('/:id', requireAuth, requireStaff, async (req, res, next) => {
   try {
     const u = await User.findById(req.params.id).lean();
     if (!u) throw Errors.notFound('That member was not found.');
+    assertInScope(req, u.homeId, 'You can only view members of your assigned home.');
     res.json({ user: stripSecrets(u) });
   } catch (err) { next(err); }
 });
 
-router.post('/:id/approve', requireAuth, requireAdmin, async (req, res, next) => {
+router.post('/:id/approve', requireAuth, requireStaff, async (req, res, next) => {
   try {
+    const target = await User.findById(req.params.id).lean();
+    if (!target) throw Errors.notFound('That member was not found.');
+    assertInScope(req, target.homeId, 'You can only approve members of your assigned home.');
     const user = await authService.approve(req.user, req.params.id);
     res.json({ user: stripSecrets(user.toObject()) });
   } catch (err) { next(err); }
 });
 
-router.post('/:id/reject', requireAuth, requireAdmin, async (req, res, next) => {
+router.post('/:id/reject', requireAuth, requireStaff, async (req, res, next) => {
   try {
+    const target = await User.findById(req.params.id).lean();
+    if (!target) throw Errors.notFound('That member was not found.');
+    assertInScope(req, target.homeId, 'You can only reject members of your assigned home.');
     const user = await authService.reject(req.user, req.params.id, req.body?.reason);
     res.json({ user: stripSecrets(user.toObject()) });
   } catch (err) { next(err); }
 });
 
-router.post('/:id/suspend', requireAuth, requireAdmin, async (req, res, next) => {
+router.post('/:id/suspend', requireAuth, requireStaff, async (req, res, next) => {
   try {
     const u = await User.findById(req.params.id);
     if (!u) throw Errors.notFound('That member was not found.');
+    assertInScope(req, u.homeId, 'You can only suspend members of your assigned home.');
     if (u.role === 'admin') {
       const activeAdmins = await User.countDocuments({ role: 'admin', status: 'active' });
       if (activeAdmins <= 1) throw Errors.conflict('Cannot suspend the last active administrator.', 'LAST_ADMIN');
@@ -66,10 +81,11 @@ router.post('/:id/suspend', requireAuth, requireAdmin, async (req, res, next) =>
   } catch (err) { next(err); }
 });
 
-router.post('/:id/reactivate', requireAuth, requireAdmin, async (req, res, next) => {
+router.post('/:id/reactivate', requireAuth, requireStaff, async (req, res, next) => {
   try {
     const u = await User.findById(req.params.id);
     if (!u) throw Errors.notFound('That member was not found.');
+    assertInScope(req, u.homeId, 'You can only reactivate members of your assigned home.');
     const oldValue = { status: u.status };
     u.status = 'active';
     await u.save();
@@ -78,26 +94,108 @@ router.post('/:id/reactivate', requireAuth, requireAdmin, async (req, res, next)
   } catch (err) { next(err); }
 });
 
+/** Role changes (including promoting/demoting a sub-admin) are main-admin-only, even for a sub-admin
+ *  acting on a member of their own home — this is the one lever that could otherwise be used to
+ *  escalate privileges, so it deliberately stays out of reach of requireStaff. */
 router.patch('/:id/role', requireAuth, requireAdmin, async (req, res, next) => {
   try {
-    const { role } = req.body || {};
-    if (!['user', 'admin'].includes(role)) throw Errors.badRequest('Role must be "user" or "admin".');
+    const { role, homeId } = req.body || {};
+    if (!['user', 'admin', 'subadmin'].includes(role)) throw Errors.badRequest('Role must be "user", "admin", or "subadmin".');
     const u = await User.findById(req.params.id);
     if (!u) throw Errors.notFound('That member was not found.');
-    if (u.role === 'admin' && role === 'user') {
+    if (u.role === 'admin' && role !== 'admin') {
       const activeAdmins = await User.countDocuments({ role: 'admin', status: 'active' });
       if (activeAdmins <= 1) throw Errors.conflict('Cannot demote the last administrator.', 'LAST_ADMIN');
     }
-    const oldValue = { role: u.role };
+    let manageHomeId = null;
+    if (role === 'subadmin') {
+      if (!homeId) throw Errors.badRequest('Please choose which home this sub-administrator will manage.');
+      const home = await Home.findById(homeId).lean();
+      if (!home || !home.isActive) throw Errors.badRequest('Please choose a valid, active home.');
+      manageHomeId = home._id;
+    }
+    const oldValue = { role: u.role, manageHomeId: u.manageHomeId };
     u.role = role;
+    u.manageHomeId = manageHomeId;
     await u.save();
-    await logAudit({ actor: req.user, action: 'user.role_changed', entityType: 'user', entityId: u._id, oldValue, newValue: { role } });
+    await logAudit({ actor: req.user, action: 'user.role_changed', entityType: 'user', entityId: u._id, oldValue, newValue: { role, manageHomeId } });
     res.json({ user: stripSecrets(u.toObject()) });
   } catch (err) { next(err); }
 });
 
-router.get('/:id/history', requireAuth, requireAdmin, async (req, res, next) => {
-  try { res.json(await reportsService.userHistoryReport(req.params.id)); } catch (err) { next(err); }
+/** Soft-delete only (see User.js's `status:'deleted'` comment) — loan/fine/payment history is left
+ *  completely untouched so every report/history view keeps working; the member is just hidden from
+ *  the normal Pending/Active/Suspended lists and can no longer log in. Admin-only, like role changes,
+ *  and reversible via /:id/restore below. Blocked while the member still has an active loan, so a
+ *  physical item can never become un-returnable because its borrower's account was deleted. */
+router.delete('/:id', requireAuth, requireAdmin, async (req, res, next) => {
+  try {
+    const u = await User.findById(req.params.id);
+    if (!u) throw Errors.notFound('That member was not found.');
+    if (u.status === 'deleted') return res.json({ user: stripSecrets(u.toObject()) }); // idempotent
+    if (u.role === 'admin') {
+      const activeAdmins = await User.countDocuments({ role: 'admin', status: 'active' });
+      if (activeAdmins <= 1) throw Errors.conflict('Cannot delete the last administrator.', 'LAST_ADMIN');
+    }
+    const activeLoans = await Loan.countDocuments({ userId: u._id, status: 'active' });
+    if (activeLoans > 0) throw Errors.conflict(`This member has ${activeLoans} active loan(s). Please process their return(s) first.`, 'HAS_ACTIVE_LOANS');
+    const oldValue = { status: u.status };
+    u.status = 'deleted';
+    u.deletedAt = new Date();
+    u.deletedBy = req.user._id;
+    await u.save();
+    await logAudit({ actor: req.user, action: 'user.deleted', entityType: 'user', entityId: u._id, oldValue, newValue: { status: 'deleted' } });
+    res.json({ user: stripSecrets(u.toObject()) });
+  } catch (err) { next(err); }
+});
+
+router.post('/:id/restore', requireAuth, requireAdmin, async (req, res, next) => {
+  try {
+    const u = await User.findById(req.params.id);
+    if (!u) throw Errors.notFound('That member was not found.');
+    if (u.status !== 'deleted') throw Errors.conflict('This member has not been deleted.', 'NOT_DELETED');
+    const oldValue = { status: u.status };
+    u.status = u.libraryUserNumber ? 'active' : 'pending';
+    u.deletedAt = null;
+    u.deletedBy = null;
+    await u.save();
+    await logAudit({ actor: req.user, action: 'user.restored', entityType: 'user', entityId: u._id, oldValue, newValue: { status: u.status } });
+    res.json({ user: stripSecrets(u.toObject()) });
+  } catch (err) { next(err); }
+});
+
+/** Manually re-sends whichever notification email fits this member's current status — recovery path
+ *  for a mail that was slow/lost (see the mailer reliability work alongside this route) without
+ *  needing to understand or reproduce the original failure. */
+router.post('/:id/resend-notification', requireAuth, requireStaff, async (req, res, next) => {
+  try {
+    const u = await User.findById(req.params.id).lean();
+    if (!u) throw Errors.notFound('That member was not found.');
+    assertInScope(req, u.homeId, 'You can only resend notifications for members of your assigned home.');
+    let sent = 'nothing to resend for this status';
+    if (u.status === 'pending') {
+      const payment = await Payment.findOne({ userId: u._id, purpose: 'registration' }).sort({ createdAt: -1 }).lean();
+      await Notify.adminNewRegistration(u, payment ? { amount: payment.amount, reference: payment.reference } : null);
+      sent = 'admin registration-notification email';
+    } else if (u.status === 'active' && u.libraryUserNumber) {
+      await Notify.userApproved(u);
+      sent = 'member approval email';
+    } else if (u.status === 'rejected') {
+      await Notify.userRejected(u, u.rejectedReason);
+      sent = 'member rejection email';
+    }
+    await logAudit({ actor: req.user, action: 'user.notification_resent', entityType: 'user', entityId: u._id, newValue: { sent } });
+    res.json({ ok: true, sent });
+  } catch (err) { next(err); }
+});
+
+router.get('/:id/history', requireAuth, requireStaff, async (req, res, next) => {
+  try {
+    const target = await User.findById(req.params.id).lean();
+    if (!target) throw Errors.notFound('That member was not found.');
+    assertInScope(req, target.homeId, 'You can only view borrowing history for members of your assigned home.');
+    res.json(await reportsService.userHistoryReport(req.params.id));
+  } catch (err) { next(err); }
 });
 
 // ---- self-service profile (any signed-in, active user) ----
