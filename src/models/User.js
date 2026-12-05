@@ -7,12 +7,25 @@ const userSchema = new Schema({
   email: { type: String, required: true, trim: true, lowercase: true },
   passwordHash: { type: String, required: true },
 
-  role: { type: String, enum: ['user', 'admin'], default: 'user' },
+  // 'subadmin' is a home-scoped administrator: same admin UI as a full admin except Audit Logs and
+  // global System settings (Library Policies, Homes/Locations), and every list/action they touch is
+  // filtered down to copies/loans/users/fines belonging to `manageHomeId` — see src/lib/scope.js.
+  role: { type: String, enum: ['user', 'admin', 'subadmin'], default: 'user' },
+  // Only meaningful when role:'subadmin' — which home this person administers. Deliberately a
+  // separate field from `homeId` below (their own personal family/home association from
+  // registration): the two usually coincide but aren't required to, and keeping them separate
+  // avoids ever silently repurposing a member's own home association as an admin permission.
+  manageHomeId: { type: Schema.Types.ObjectId, ref: 'Home', default: null },
   // pending  -> registered, awaiting admin approval (cannot log in)
   // active   -> approved, normal use
   // suspended-> admin-disabled, cannot log in or borrow
   // rejected -> admin declined the registration
-  status: { type: String, enum: ['pending', 'active', 'suspended', 'rejected'], default: 'pending' },
+  // deleted  -> soft-deleted by an admin (see users.routes.js DELETE /:id); cannot log in; loan/
+  //             fine/payment history is left untouched and still reports correctly, member is just
+  //             hidden from the Pending/Active/Suspended lists and from new circulation
+  status: { type: String, enum: ['pending', 'active', 'suspended', 'rejected', 'deleted'], default: 'pending' },
+  deletedAt: { type: Date, default: null },
+  deletedBy: { type: Schema.Types.ObjectId, ref: 'User', default: null },
 
   // Assigned only at approval time, e.g. "NEDU_0001". Left entirely UNSET (not null) while
   // pending/rejected/suspended-without-approval — this is deliberate, not an oversight. A sparse
