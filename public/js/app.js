@@ -48,6 +48,10 @@ const State = {
 };
 
 const isAdmin = () => State.user && State.user.role === "admin" && State.user.status === "active";
+// Full admin OR a home-scoped sub-admin — used for every admin-area page except the handful that
+// stay main-admin-only (Library Policies, Homes/Locations, Audit Logs, role changes, deleting a user).
+const isStaff = () => State.user && (State.user.role === "admin" || State.user.role === "subadmin") && State.user.status === "active";
+const isSubadmin = () => State.user && State.user.role === "subadmin" && State.user.status === "active";
 const isActiveUser = () => State.user && State.user.status === "active";
 
 function requireAuthRedirect() {
@@ -260,6 +264,7 @@ const Router = {
       const params = {};
       r.paramNames.forEach((name, i) => (params[name] = decodeURIComponent(m[i + 1])));
       if (r.opts.requireAdmin && !isAdmin()) { location.hash = State.user ? "#/forbidden" : "#/login"; return; }
+      if (r.opts.requireStaff && !isStaff()) { location.hash = State.user ? "#/forbidden" : "#/login"; return; }
       if (r.opts.requireAuth && !requireAuthRedirect()) return;
       const app = document.getElementById("app");
       app.innerHTML = UI.shell(await r.handler(params) || "");
@@ -426,11 +431,6 @@ Views.home = async () => {
   </div></section>
 
   <section class="section"><div class="wrap">
-    <div class="section-head"><div class="kicker">Family Library Homes</div><h2>One Family, Many homes, one catalogue</h2></div>
-    <div class="grid grid-2">${State.homes.map(homeBlockHtml).join("")}</div>
-  </div></section>
-
-  <section class="section alt"><div class="wrap">
     <div class="section-head"><div class="kicker">Collection at a glance</div><h2>Growing every month</h2></div>
     <div class="stat-row">
       <div class="stat-card"><div class="num">${stats.totalItems}</div><div class="label">Catalogued titles</div></div>
@@ -440,7 +440,7 @@ Views.home = async () => {
     </div>
   </div></section>
 
-  <section class="section"><div class="wrap"><div class="card" style="text-align:center;padding:40px">
+  <section class="section alt"><div class="wrap"><div class="card" style="text-align:center;padding:40px">
     <h2>Our preservation mission</h2>
     <p class="muted" style="max-width:600px;margin:0 auto 20px">Every physical item is traceable from the moment it's catalogued — who has it, where it belongs, and when it's due back — so the family's shared heritage stays intact for the next generation.</p>
     <a class="btn btn-gold" href="#/about">Read more about NeduLib →</a>
@@ -498,8 +498,6 @@ Views.about = async () => `
     <p>I often heard my father, his siblings and other elders from our family say that reading changes a person. Many in our family from that generation said the same. What surprised me most was that when they felt bored, they picked up a book. Today, when we're bored, we usually do nothing or scroll on our phones. They found their happiness in books and in the things they collected.</p>
     <p>Here you will find rare and wonderful books, old magazines, CDs, DVDs and more.</p>
     <p>We humbly ask you to make good use of this collection. Please tell us what you think of this effort, and about the book or material you used. Your words will help us keep it going.</p>
-    <h2>Registered Branches to This Library</h2>
-    <div class="grid grid-2" style="margin-top:16px">${State.homes.map(homeBlockHtml).join("")}</div>
   </div></section>`;
 
 Views.howItWorks = async () => `
@@ -1264,10 +1262,23 @@ const ADMIN_NAV = [
   { label: "Reports", links: [["#/admin/reports/issues", "Issues"], ["#/admin/reports/returns", "Returns"], ["#/admin/reports/fine_defaulters", "Fine Defaulters"], ["#/admin/reports/home_inventory", "Home-wise Inventory"], ["#/admin/reports/home_circulation", "Home-wise Circulation"], ["#/admin/reports/inventory", "Inventory"]] },
   { label: "System", links: [["#/admin/policies", "Library Policies"], ["#/admin/site-feedback", "Visitor Feedback"], ["#/admin/audit", "Audit Logs"]] },
 ];
+// Links hidden from a home-scoped sub-admin: they affect the whole library (Homes/Locations, Library
+// Policies), or are a main-admin-only record (Audit Logs) — see the clarifying decision in delivery notes.
+const SUBADMIN_HIDDEN_LINKS = new Set(["#/admin/inventory/homes", "#/admin/policies", "#/admin/audit"]);
 function adminSidebar() {
-  return ADMIN_NAV.map((g) => `<div class="sidebar-group"><div class="sidebar-label">${g.label}</div>${g.links.map(([h, l]) => UI.sidebarLink(h, l)).join("")}</div>`).join("");
+  const nav = isSubadmin()
+    ? ADMIN_NAV.map((g) => ({ ...g, links: g.links.filter(([h]) => !SUBADMIN_HIDDEN_LINKS.has(h)) })).filter((g) => g.links.length)
+    : ADMIN_NAV;
+  return nav.map((g) => `<div class="sidebar-group"><div class="sidebar-label">${g.label}</div>${g.links.map(([h, l]) => UI.sidebarLink(h, l)).join("")}</div>`).join("");
 }
-function adminShell(content, title) { return UI.dashboardShell(adminSidebar(), content, title); }
+function adminShell(content, title) {
+  let subNote = "";
+  if (isSubadmin()) {
+    const home = State.homes.find((h) => h._id === State.user.manageHomeId);
+    subNote = `<p class="small muted" style="margin:-8px 0 16px">Sub-administrator for <strong>${esc(home ? home.name : "your assigned home")}</strong> — views and actions here are limited to that home.</p>`;
+  }
+  return UI.dashboardShell(adminSidebar(), subNote + content, title);
+}
 
 /* ---- Dashboard ---- */
 Views.admin = {};
@@ -1343,8 +1354,8 @@ Views.admin.addItem = async () => {
       </fieldset>
       <fieldset><legend>Physical information</legend>
         <div class="grid grid-2">
-          <div class="form-group"><label>Home / library location (optional)</label><select name="homeId" id="ai-homeId"><option value="">— Not yet assigned —</option>${State.homes.map((h)=>`<option value="${h._id}">${esc(h.name)} (${h.shortCode})</option>`).join("")}</select>
-            <p class="help-text">Leave unassigned to catalogue the title now and add physical copies to a home later.</p></div>
+          <div class="form-group"><label>Home / library location (optional)</label><select name="homeId" id="ai-homeId"><option value="">— Not yet assigned —</option>${(isSubadmin() ? State.homes.filter((h) => h._id === State.user.manageHomeId) : State.homes).map((h)=>`<option value="${h._id}">${esc(h.name)} (${h.shortCode})</option>`).join("")}</select>
+            <p class="help-text">${isSubadmin() ? "As a sub-administrator, copies you add are always assigned to your own home." : "Leave unassigned to catalogue the title now and add physical copies to a home later."}</p></div>
           <div class="form-group"><label>Number of copies</label><input class="copy-field" type="number" name="count" value="1" min="1" max="100"></div>
           <div class="form-group"><label>Condition</label><input class="copy-field" type="text" name="condition" value="Good"></div>
           <div class="form-group"><label>Acquisition date</label><input class="copy-field" type="date" name="acquisitionDate"></div>
@@ -1635,18 +1646,31 @@ Views.admin.loans = async ({ status }) => {
 
 /* ---- Users ---- */
 const USER_STATUS_TITLES = { all: "All Users", pending: "Pending Verification", active: "Active Users", suspended: "Suspended Users" };
+function homeNameById(id) { const h = State.homes.find((x) => x._id === id); return h ? h.name : ""; }
 Views.admin.users = async ({ status }) => {
   const q = status === "all" ? "" : `?status=${status}`;
   const { users } = await Api.get(`/api/users${q}`);
-  const content = `<div class="table-wrap"><table><thead><tr><th>Name</th><th>Mobile</th><th>Email</th><th>Library #</th><th>Role</th><th>Status</th><th>Registration fee</th><th></th></tr></thead><tbody>
+  const content = `<div class="table-wrap"><table><thead><tr><th>Name</th><th>Mobile</th><th>Email</th><th>Library #</th><th>Home</th><th>Role</th><th>Status</th><th>Registration fee</th><th></th></tr></thead><tbody>
     ${users.map((u) => `<tr><td>${esc(u.fullName)}</td><td class="mono">${esc(u.mobile)}</td><td>${esc(u.email)}</td><td class="mono">${esc(u.libraryUserNumber||"—")}</td>
-      <td><span class="badge ${u.role==='admin'?'badge-gold':'badge-gray'}">${u.role}</span></td>
-      <td><span class="badge ${u.status==='active'?'badge-green':u.status==='pending'?'badge-blue':'badge-red'}">${u.status}</span></td>
+      <td class="small">${esc(homeNameById(u.homeId) || "—")}</td>
+      <td>${roleBadgeHtml(u)}</td>
+      <td>${statusBadgeHtml(u.status)}</td>
       <td>${registrationFeeCellHtml(u.registrationPayment)}</td>
       <td>${userRowActions(u)}</td></tr>`).join("")}
   </tbody></table></div>${users.length ? "" : '<div class="empty-state">No users in this view.</div>'}`;
   return adminShell(content, USER_STATUS_TITLES[status] || "Users");
 };
+function roleBadgeHtml(u) {
+  if (u.role === "admin") return `<span class="badge badge-gold">admin</span>`;
+  if (u.role === "subadmin") return `<span class="badge badge-gold">sub-admin</span><div class="small muted">${esc(homeNameById(u.manageHomeId) || "no home set")}</div>`;
+  return `<span class="badge badge-gray">user</span>`;
+}
+function statusBadgeHtml(status) {
+  if (status === "active") return '<span class="badge badge-green">active</span>';
+  if (status === "pending") return '<span class="badge badge-blue">pending</span>';
+  if (status === "deleted") return '<span class="badge badge-gray">deleted</span>';
+  return '<span class="badge badge-red">' + esc(status) + '</span>';
+}
 function registrationFeeCellHtml(p) {
   if (!p) return '<span class="badge badge-gray">—</span>';
   if (p.status === "paid") return `<span class="badge badge-green">${money(p.amount)} paid</span>`;
@@ -1654,10 +1678,22 @@ function registrationFeeCellHtml(p) {
 }
 function userRowActions(u) {
   const btns = [];
+  if (u.status === "deleted") {
+    if (isAdmin()) btns.push(`<button class="btn btn-sm btn-outline" onclick="restoreUser('${u._id}')">Restore</button>`);
+    return btns.join(" ");
+  }
   if (u.status === "pending") { btns.push(`<button class="btn btn-sm btn-primary" onclick="approveUser('${u._id}')">Approve</button>`); btns.push(`<button class="btn btn-sm btn-outline" onclick="rejectUser('${u._id}')">Reject</button>`); }
   if (u.status === "active") btns.push(`<button class="btn btn-sm btn-outline" onclick="suspendUser('${u._id}')">Suspend</button>`);
   if (u.status === "suspended") btns.push(`<button class="btn btn-sm btn-outline" onclick="reactivateUser('${u._id}')">Reactivate</button>`);
-  if (u.status === "active") btns.push(`<button class="btn btn-sm btn-ghost" onclick="toggleRole('${u._id}','${u.role==='admin'?'user':'admin'}')">${u.role==='admin'?"Demote":"Make admin"}</button>`);
+  btns.push(`<button class="btn btn-sm btn-ghost" onclick="resendNotification('${u._id}')">Resend email</button>`);
+  // Role changes and deletion are main-admin-only (see src/routes/users.routes.js) — a sub-admin
+  // viewing their own home's members never sees these, only the status actions above.
+  if (isAdmin()) {
+    if (u.role === "user" || u.role === "subadmin") btns.push(`<button class="btn btn-sm btn-ghost" onclick="openPromoteModal('${u._id}','${esc(u.fullName)}','${u.role}','${u.manageHomeId||""}')">${u.role==="subadmin"?"Change sub-admin home":"Make sub-admin"}</button>`);
+    if (u.role === "subadmin") btns.push(`<button class="btn btn-sm btn-ghost" onclick="toggleRole('${u._id}','user')">Remove sub-admin</button>`);
+    if (u.status === "active" && u.role !== "subadmin") btns.push(`<button class="btn btn-sm btn-ghost" onclick="toggleRole('${u._id}','${u.role==='admin'?'user':'admin'}')">${u.role==='admin'?"Demote":"Make admin"}</button>`);
+    btns.push(`<button class="btn btn-sm btn-danger" onclick="deleteUser('${u._id}','${esc(u.fullName)}')">Delete</button>`);
+  }
   return btns.join(" ");
 }
 window.approveUser = async (id) => { try { const r = await Api.post(`/api/users/${id}/approve`); Toast.ok(`Approved — assigned ${r.user.libraryUserNumber}.`); Router.resolve(); } catch (err) { Toast.error(friendlyError(err)); } };
@@ -1671,6 +1707,37 @@ window.suspendUser = async (id) => {
 };
 window.reactivateUser = async (id) => { try { await Api.post(`/api/users/${id}/reactivate`); Toast.ok("Reactivated."); Router.resolve(); } catch (err) { Toast.error(friendlyError(err)); } };
 window.toggleRole = async (id, role) => { try { await Api.patch(`/api/users/${id}/role`, { role }); Toast.ok("Role updated."); Router.resolve(); } catch (err) { Toast.error(friendlyError(err)); } };
+window.resendNotification = async (id) => {
+  try { const r = await Api.post(`/api/users/${id}/resend-notification`); Toast.ok(r.sent === "nothing to resend for this status" ? "Nothing to resend for this member's current status." : `Resent: ${r.sent}.`); }
+  catch (err) { Toast.error(friendlyError(err)); }
+};
+window.deleteUser = async (id, name) => {
+  if (!(await confirmDialog(`Delete ${esc(name)}? Their account will be deactivated and hidden from these lists, but their borrowing/fine history is kept. This can be undone from this same screen.`, { danger: true, confirmLabel: "Delete" }))) return;
+  try { await Api.del(`/api/users/${id}`); Toast.ok("Member deleted."); Router.resolve(); } catch (err) { Toast.error(friendlyError(err)); }
+};
+window.restoreUser = async (id) => { try { await Api.post(`/api/users/${id}/restore`); Toast.ok("Member restored."); Router.resolve(); } catch (err) { Toast.error(friendlyError(err)); } };
+
+/** Promote-to-sub-admin modal: a dropdown of every registered home, so the main admin picks exactly
+ *  which home this person will administer (defaulting to their own, if they have one, but always
+ *  overridable — the two are deliberately independent, see User.js's manageHomeId comment). */
+window.openPromoteModal = (userId, fullName, currentRole, currentHomeId) => {
+  const options = State.homes.map((h) => `<option value="${h._id}" ${h._id===currentHomeId?"selected":""}>${esc(h.name)}</option>`).join("");
+  Modal.open(`
+    <div class="modal-head"><h3 style="margin:0">${currentRole==="subadmin"?"Change":"Make"} sub-administrator</h3><button class="btn btn-ghost btn-sm" onclick="Modal.close()">✕</button></div>
+    <div class="modal-body">
+      <p class="small muted">${esc(fullName)} will be able to manage inventory, circulation, members, fines, and reports for one home only — the same as a full administrator, except Library Policies, Homes/Locations, and Audit Logs.</p>
+      <div class="form-group"><label>Home to manage</label>
+        <select id="promote-home">${options || '<option value="">No homes registered yet</option>'}</select>
+      </div>
+    </div>
+    <div class="modal-foot"><button class="btn btn-ghost" onclick="Modal.close()">Cancel</button><button class="btn btn-primary" onclick="confirmPromote('${userId}')">Save</button></div>`);
+};
+window.confirmPromote = async (userId) => {
+  const homeId = document.getElementById("promote-home").value;
+  if (!homeId) { Toast.error("Please choose a home."); return; }
+  try { await Api.patch(`/api/users/${userId}/role`, { role: "subadmin", homeId }); Modal.close(); Toast.ok("Sub-administrator assigned."); Router.resolve(); }
+  catch (err) { Toast.error(friendlyError(err)); }
+};
 
 /* ---- Fines & Payments ---- */
 Views.admin.fines = async () => {
@@ -1876,20 +1943,23 @@ Router.add("/my-books", Views.myBooks, { requireAuth: true });
 Router.add("/fines", Views.fines, { requireAuth: true });
 Router.add("/profile", Views.profile, { requireAuth: true });
 
-Router.add("/admin", Views.admin.dashboard, { requireAdmin: true });
-Router.add("/admin/inventory/add", Views.admin.addItem, { requireAdmin: true });
-Router.add("/admin/inventory/items", Views.admin.items, { requireAdmin: true });
-Router.add("/admin/inventory/copies", Views.admin.copies, { requireAdmin: true });
-Router.add("/admin/inventory/scan", Views.admin.scanItem, { requireAdmin: true });
-Router.add("/admin/inventory/categories", Views.admin.categories, { requireAdmin: true });
+// Open to a home-scoped sub-admin as well as a full admin — the API itself filters every list/action
+// down to their one home, so the same views work unmodified for both.
+Router.add("/admin", Views.admin.dashboard, { requireStaff: true });
+Router.add("/admin/inventory/add", Views.admin.addItem, { requireStaff: true });
+Router.add("/admin/inventory/items", Views.admin.items, { requireStaff: true });
+Router.add("/admin/inventory/copies", Views.admin.copies, { requireStaff: true });
+Router.add("/admin/inventory/scan", Views.admin.scanItem, { requireStaff: true });
+Router.add("/admin/inventory/categories", Views.admin.categories, { requireStaff: true });
+Router.add("/admin/return", Views.admin.returnItem, { requireStaff: true });
+Router.add("/admin/loans/:status", Views.admin.loans, { requireStaff: true });
+Router.add("/admin/users/:status", Views.admin.users, { requireStaff: true });
+Router.add("/admin/fines", Views.admin.fines, { requireStaff: true });
+Router.add("/admin/payments", Views.admin.payments, { requireStaff: true });
+Router.add("/admin/payments/history", Views.admin.paymentHistory, { requireStaff: true });
+Router.add("/admin/reports/:type", Views.admin.report, { requireStaff: true });
+// Main-admin only: these affect the whole library, not one home.
 Router.add("/admin/inventory/homes", Views.admin.homes, { requireAdmin: true });
-Router.add("/admin/return", Views.admin.returnItem, { requireAdmin: true });
-Router.add("/admin/loans/:status", Views.admin.loans, { requireAdmin: true });
-Router.add("/admin/users/:status", Views.admin.users, { requireAdmin: true });
-Router.add("/admin/fines", Views.admin.fines, { requireAdmin: true });
-Router.add("/admin/payments", Views.admin.payments, { requireAdmin: true });
-Router.add("/admin/payments/history", Views.admin.paymentHistory, { requireAdmin: true });
-Router.add("/admin/reports/:type", Views.admin.report, { requireAdmin: true });
 Router.add("/admin/policies", Views.admin.policies, { requireAdmin: true });
 Router.add("/admin/site-feedback", Views.admin.siteFeedback, { requireAdmin: true });
 Router.add("/admin/audit", Views.admin.auditLogs, { requireAdmin: true });
