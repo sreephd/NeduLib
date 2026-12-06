@@ -16,7 +16,18 @@ const { logAudit } = require('../lib/audit');
 router.get('/', requireAuth, requireStaff, async (req, res, next) => {
   try {
     const q = {};
-    if (req.query.status) q.status = req.query.status;
+    if (req.query.status) {
+      // Deleted members are hidden from every ordinary listing (All/Pending/Active/Suspended) — a
+      // deleted entry should not reappear in "All Users" once removed. They're only visible through
+      // the dedicated "Deleted Users" view, which is main-admin-only (restoring/deleting is already
+      // admin-only; this keeps viewing who's been deleted the same way).
+      if (req.query.status === 'deleted' && req.user.role !== 'admin') {
+        throw Errors.forbidden('Only the main administrator can view deleted members.');
+      }
+      q.status = req.query.status;
+    } else {
+      q.status = { $ne: 'deleted' };
+    }
     if (req.query.search) {
       const re = new RegExp(req.query.search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
       q.$or = [{ fullName: re }, { mobile: re }, { email: re }, { libraryUserNumber: re }];
