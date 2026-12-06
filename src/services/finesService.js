@@ -7,6 +7,7 @@ const Item = require('../models/Item');
 const { Errors } = require('../lib/errors');
 const { logAudit } = require('../lib/audit');
 const { Notify } = require('../lib/mailer');
+const { upiReferenceProblem } = require('../lib/security');
 
 const receiptNo = () => 'NL-RCPT-' + Date.now().toString(36).toUpperCase();
 
@@ -28,8 +29,16 @@ async function submitReference(userId, paymentId, { reference, method }) {
   if (!payment) throw Errors.notFound('That payment attempt was not found.');
   if (String(payment.userId) !== String(userId)) throw Errors.forbidden();
   if (payment.status !== 'pending') throw Errors.conflict('This payment has already been submitted.', 'ALREADY_SUBMITTED');
+  const effectiveMethod = method || payment.method;
+  // Real format validation (a genuine UPI UTR is exactly 12 digits — see upiReferenceProblem) only
+  // applies to the self-service UPI path. Cash/offline payments are recorded by an admin directly
+  // (recordOffline, below) and never go through this member-facing endpoint.
+  if (effectiveMethod === 'upi') {
+    const problem = upiReferenceProblem(reference);
+    if (problem) throw Errors.badRequest(problem);
+  }
   payment.status = 'awaiting_confirmation';
-  payment.reference = reference || '';
+  payment.reference = (reference || '').trim();
   if (method) payment.method = method;
   await payment.save();
 
