@@ -6,7 +6,7 @@ const Payment = require('../models/Payment');
 const { getPolicy } = require('../models/Policy');
 const { nextSeq } = require('../models/Counter');
 const { Errors } = require('../lib/errors');
-const { hashPassword, comparePassword, passwordProblems, signAccessToken, signRefreshToken, normalizeMobile } = require('../lib/security');
+const { hashPassword, comparePassword, passwordProblems, signAccessToken, signRefreshToken, normalizeMobile, upiReferenceProblem } = require('../lib/security');
 const { Notify } = require('../lib/mailer');
 const { logAudit } = require('../lib/audit');
 const config = require('../config');
@@ -37,8 +37,10 @@ async function register({ fullName, mobile, email, password, confirmPassword, ad
   const policy = await getPolicy();
   const feeAmount = Number(policy.registrationFeeAmount) || 0;
   const reference = (paymentReference || '').trim();
-  if (feeAmount > 0 && !reference) {
-    throw Errors.badRequest(`Please pay the ₹${feeAmount} registration fee by scanning the UPI QR code and enter the payment reference before submitting.`);
+  if (feeAmount > 0) {
+    if (!reference) throw Errors.badRequest(`Please pay the ₹${feeAmount} registration fee by scanning the UPI QR code and enter the payment reference before submitting.`);
+    const problem = upiReferenceProblem(reference);
+    if (problem) throw Errors.badRequest(problem);
   }
 
   const existing = await User.findOne({ $or: [{ mobile: normMobile }, { email: email.trim().toLowerCase() }] });
