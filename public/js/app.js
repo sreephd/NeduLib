@@ -714,7 +714,8 @@ Views.register = async () => {
         <div id="reg-fee-qr" class="text-center" style="margin:8px 0"></div>
         <p class="text-center"><a class="btn btn-outline btn-sm" id="reg-fee-upi-link" href="#">Open UPI app →</a></p>
         <p class="small mono text-center">${esc(State.policy.upiVpa)}</p>` : ""}
-        <div class="form-group" style="margin-top:10px"><label>UPI transaction reference / UTR number</label><input type="text" name="paymentReference" required placeholder="e.g. 123456789012"></div>
+        <div class="form-group" style="margin-top:10px"><label>UPI transaction reference / UTR number</label><input type="text" name="paymentReference" required inputmode="numeric" maxlength="12" pattern="[0-9]{12}" title="Enter the 12-digit UTR number from your UPI app" placeholder="e.g. 123456789012">
+        <p class="help-text">This is the 12-digit UTR/reference number your UPI app shows after a successful payment — not the phone number or a made-up value.</p></div>
       </div>` : ""}
       <button class="btn btn-primary btn-block btn-lg" type="submit">Submit registration</button>
     </form>
@@ -1212,7 +1213,8 @@ window.openPayModal = async (fineId, amount) => {
          <div id="upi-qr-slot" class="text-center" style="margin:4px 0 8px"></div>
          <p class="text-center"><a class="btn btn-outline" href="${upiLink}">Open UPI app →</a></p><p class="small mono text-center">${esc(upiVpa)}</p>`
         : `<p class="small muted">UPI details haven't been configured yet by the administrator — please contact support for payment instructions, then submit your reference below once paid.</p>`}
-      <div class="form-group" style="margin-top:14px"><label>Payment reference / UTR number</label><input type="text" id="pay-ref" placeholder="e.g. 123456789012"></div>
+      <div class="form-group" style="margin-top:14px"><label>Payment reference / UTR number</label><input type="text" id="pay-ref" inputmode="numeric" maxlength="12" placeholder="e.g. 123456789012">
+      <p class="help-text">The 12-digit UTR number your UPI app shows after payment.</p></div>
     </div>
     <div class="modal-foot"><button class="btn btn-primary" id="pay-submit">I've paid — submit reference</button></div>`);
   if (upiVpa) {
@@ -1257,14 +1259,14 @@ const ADMIN_NAV = [
   { label: "Dashboard", links: [["#/admin", "Dashboard"]] },
   { label: "Inventory", links: [["#/admin/inventory/add", "Add Item"], ["#/admin/inventory/items", "Manage Items"], ["#/admin/inventory/copies", "Manage Copies"], ["#/admin/inventory/scan", "Scan Item"], ["#/admin/inventory/categories", "Categories"], ["#/admin/inventory/homes", "Homes/Locations"]] },
   { label: "Circulation", links: [["#/admin/loans/all", "Issue Records"], ["#/admin/return", "Return Item"], ["#/admin/loans/active", "Active Loans"], ["#/admin/loans/overdue", "Overdue Items"]] },
-  { label: "Users", links: [["#/admin/users/all", "All Users"], ["#/admin/users/pending", "Pending Verification"], ["#/admin/users/active", "Active Users"], ["#/admin/users/suspended", "Suspended Users"]] },
+  { label: "Users", links: [["#/admin/users/all", "All Users"], ["#/admin/users/pending", "Pending Verification"], ["#/admin/users/active", "Active Users"], ["#/admin/users/suspended", "Suspended Users"], ["#/admin/users/deleted", "Deleted Users"]] },
   { label: "Fines & Payments", links: [["#/admin/fines", "Outstanding Fines"], ["#/admin/payments", "Payments"], ["#/admin/payments/history", "Payment History"]] },
   { label: "Reports", links: [["#/admin/reports/issues", "Issues"], ["#/admin/reports/returns", "Returns"], ["#/admin/reports/fine_defaulters", "Fine Defaulters"], ["#/admin/reports/home_inventory", "Home-wise Inventory"], ["#/admin/reports/home_circulation", "Home-wise Circulation"], ["#/admin/reports/inventory", "Inventory"]] },
   { label: "System", links: [["#/admin/policies", "Library Policies"], ["#/admin/site-feedback", "Visitor Feedback"], ["#/admin/audit", "Audit Logs"]] },
 ];
 // Links hidden from a home-scoped sub-admin: they affect the whole library (Homes/Locations, Library
 // Policies), or are a main-admin-only record (Audit Logs) — see the clarifying decision in delivery notes.
-const SUBADMIN_HIDDEN_LINKS = new Set(["#/admin/inventory/homes", "#/admin/policies", "#/admin/audit"]);
+const SUBADMIN_HIDDEN_LINKS = new Set(["#/admin/inventory/homes", "#/admin/policies", "#/admin/audit", "#/admin/users/deleted"]);
 function adminSidebar() {
   const nav = isSubadmin()
     ? ADMIN_NAV.map((g) => ({ ...g, links: g.links.filter(([h]) => !SUBADMIN_HIDDEN_LINKS.has(h)) })).filter((g) => g.links.length)
@@ -1298,6 +1300,10 @@ Views.admin.dashboard = async () => {
       <div class="stat-card"><div class="num">${money(s.outstandingFinesTotal)}</div><div class="label">Outstanding fines (${s.outstandingFinesCount})</div></div>
     </div>
     ${s.pendingUsers > 0 ? `<div class="card" style="margin-top:20px;border-color:var(--gold)"><strong>${s.pendingUsers} member(s) are waiting for approval.</strong> <a href="#/admin/users/pending">Review now →</a></div>` : ""}
+    ${s.mailHealth && s.mailHealth.failedOutstanding > 0 ? `<div class="card" style="margin-top:12px;border-color:var(--red)">
+      <strong>Email delivery trouble: ${s.mailHealth.failedOutstanding} message(s) haven't gone out${s.mailHealth.failedRecent ? ` (${s.mailHealth.failedRecent} in the last 24 hours)` : ""}.</strong>
+      <p class="small muted" style="margin:4px 0 0">They're retried automatically every 10 minutes, so most clear on their own. If this number keeps growing, it usually means Gmail is rejecting or throttling the account — see a member's profile for a one-off "Resend email" option, or check the server logs for the exact SMTP error.</p>
+    </div>` : ""}
     <div class="grid grid-2" style="margin-top:24px">
       <div class="card"><h4>Issues &amp; returns (last 6 months)</h4><canvas id="chart-trend" height="180"></canvas></div>
       <div class="card"><h4>Copies by home</h4><canvas id="chart-home" height="180"></canvas></div>
@@ -1338,10 +1344,10 @@ Views.admin.addItem = async () => {
           <div class="form-group">
             <label>ISBN / identifier</label>
             <div style="display:flex;gap:8px">
-              <input type="text" name="isbn" id="ai-isbn" style="flex:1">
+              <input type="text" name="isbn" id="ai-isbn" placeholder="e.g. 9788171308424 (ISBN-13)" style="flex:1">
               <button type="button" class="btn btn-outline btn-sm" id="ai-isbn-fetch" style="white-space:nowrap">Fetch details</button>
             </div>
-            <p class="help-text" id="ai-isbn-status">Required for books. Enter a valid ISBN and tap "Fetch details" to auto-fill title, author, publisher, year — then review before saving.</p>
+            <p class="help-text" id="ai-isbn-status">Required for books. Prefer the 13-digit ISBN-13 printed above the barcode on the back cover (ISBN-10 also works). Tap "Fetch details" to auto-fill title, author, publisher, year — then review before saving. Auto-fill often can't find Malayalam/regional-language, self-published, or very recently published titles; just enter those details by hand.</p>
           </div>
           <div class="form-group"><label>Publisher</label><input type="text" name="publisher" required></div>
           <div class="form-group"><label>Publication year</label><input type="number" name="publicationYear" required></div>
@@ -1449,7 +1455,7 @@ window.openEditItemModal = async (itemId) => {
       <div class="form-group"><label>Title</label><input type="text" name="title" value="${esc(item.title)}"></div>
       <div class="grid grid-2">
         <div class="form-group"><label>Author / Creator</label><input type="text" name="author" value="${esc(item.author||"")}"></div>
-        <div class="form-group"><label>ISBN / identifier</label><input type="text" name="isbn" value="${esc(item.isbn||"")}"></div>
+        <div class="form-group"><label>ISBN / identifier</label><input type="text" name="isbn" value="${esc(item.isbn||"")}" placeholder="e.g. 9788171308424 (ISBN-13)"></div>
         <div class="form-group"><label>Publisher</label><input type="text" name="publisher" value="${esc(item.publisher||"")}"></div>
         <div class="form-group"><label>Publication year</label><input type="number" name="publicationYear" value="${item.publicationYear ?? ""}"></div>
         <div class="form-group"><label>Edition</label><input type="text" name="edition" value="${esc(item.edition||"")}"></div>
@@ -1645,15 +1651,20 @@ Views.admin.loans = async ({ status }) => {
 };
 
 /* ---- Users ---- */
-const USER_STATUS_TITLES = { all: "All Users", pending: "Pending Verification", active: "Active Users", suspended: "Suspended Users" };
+const USER_STATUS_TITLES = { all: "All Users", pending: "Pending Verification", active: "Active Users", suspended: "Suspended Users", deleted: "Deleted Users" };
 function homeNameById(id) { const h = State.homes.find((x) => x._id === id); return h ? h.name : ""; }
 Views.admin.users = async ({ status }) => {
+  // "all" (no filter) now excludes deleted members server-side — a deleted entry no longer reappears
+  // in All Users at all. "Deleted Users" is a dedicated status filter (main-admin-only, same as
+  // Delete/Restore themselves) for the rare case of needing to find and restore one.
   const q = status === "all" ? "" : `?status=${status}`;
   const { users } = await Api.get(`/api/users${q}`);
   // Bulk checkbox selection (Delete / Edit email / Edit library ID from one toolbar) is a main-admin
   // tool only — a sub-admin never gets to delete or hand-edit these fields, same restriction as the
-  // individual Delete/Make-admin buttons in userRowActions() below.
-  const canBulk = isAdmin();
+  // individual Delete/Make-admin buttons in userRowActions() below. Not shown on the Deleted Users
+  // view itself — every row there is already deleted, so bulk-delete/edit don't apply; Restore is
+  // still available per-row via userRowActions().
+  const canBulk = isAdmin() && status !== "deleted";
   const content = `
     ${canBulk ? `<div class="toolbar" id="users-bulk-toolbar">
       <span class="small muted" id="users-bulk-count">0 selected</span>
