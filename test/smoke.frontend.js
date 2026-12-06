@@ -150,7 +150,7 @@ async function run() {
   const adminPages = [
     '/admin', '/admin/inventory/add', '/admin/inventory/items', '/admin/inventory/copies', '/admin/inventory/scan',
     '/admin/inventory/categories', '/admin/inventory/homes', '/admin/return', '/admin/loans/all', '/admin/loans/active',
-    '/admin/loans/overdue', '/admin/users/all', '/admin/users/pending', '/admin/fines', '/admin/payments',
+    '/admin/loans/overdue', '/admin/users/all', '/admin/users/pending', '/admin/users/deleted', '/admin/fines', '/admin/payments',
     '/admin/payments/history', '/admin/reports/issues', '/admin/reports/home_inventory', '/admin/policies', '/admin/audit',
   ];
   for (const hash of adminPages) await checkPage('admin', hash, { asAdmin: true });
@@ -211,7 +211,7 @@ async function run() {
 
   const formChecks = [
     { label: 'public', hash: '/login', fill: { mobile: '9876543210', password: 'testpass123' }, apiPathSubstring: '/api/auth/login' },
-    { label: 'public', hash: '/register', fill: { fullName: 'Test User', mobile: '9876543211', email: 't2@example.com', address: '12 Test Lane', password: 'testpass123', confirmPassword: 'testpass123', paymentReference: 'UTR987654321' }, selects: { homeId: HOME_ID }, checkboxes: ['consent'], apiPathSubstring: '/api/auth/register' },
+    { label: 'public', hash: '/register', fill: { fullName: 'Test User', mobile: '9876543211', email: 't2@example.com', address: '12 Test Lane', password: 'testpass123', confirmPassword: 'testpass123', paymentReference: '123456789012' }, selects: { homeId: HOME_ID }, checkboxes: ['consent'], apiPathSubstring: '/api/auth/register' },
     { label: 'public', hash: '/forgot-password', fill: { mobile: '9876543210' }, apiPathSubstring: '/api/auth/forgot-password' },
     { label: 'public', hash: '/setup', fill: { setupToken: 'x', fullName: 'Admin', mobile: '9876543212', email: 'a@example.com', password: 'testpass123', confirmPassword: 'testpass123' }, apiPathSubstring: '/api/auth/bootstrap-admin' },
     { label: 'public', hash: '/support', fill: { name: 'Test', email: 't3@example.com', message: 'hello' }, apiPathSubstring: '/api/contact' },
