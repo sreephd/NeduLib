@@ -11,6 +11,7 @@ const Loan = require('../models/Loan');
 const Fine = require('../models/Fine');
 const Home = require('../models/Home');
 const Category = require('../models/Category');
+const MailLog = require('../models/MailLog');
 const { getPolicy, Policy } = require('../models/Policy');
 const { requireAuth, requireAdmin, requireStaff } = require('../middleware/auth');
 const { homeCopyCodes, homeUserIds } = require('../lib/scope');
@@ -152,10 +153,27 @@ router.get('/stats', requireAuth, requireStaff, async (req, res, next) => {
       monthly.push({ month: ym, issues: iCount, returns: rCount });
     }
 
+    // Mail health (main-admin only — email delivery is a whole-system concern, not per-home, same
+    // reasoning as Audit Logs/Policies being admin-only). Gmail SMTP has no delivery dashboard of its
+    // own, so this surfaces MailLog (see that model) directly: how many attempts are currently stuck
+    // in 'failed' (still being retried automatically every 10 minutes — see retryFailedMail in
+    // mailer.js — until MAX_MAIL_ATTEMPTS) and how many failed in the last 24h, so a real outage
+    // (Gmail rejecting/throttling the account) is visible on the dashboard instead of silent.
+    let mailHealth = null;
+    if (!scope) {
+      const since24h = new Date(Date.now() - 24 * 60 * 60 * 1000);
+      const [failedOutstanding, failedRecent, sentRecent] = await Promise.all([
+        MailLog.countDocuments({ status: 'failed' }),
+        MailLog.countDocuments({ status: 'failed', createdAt: { $gte: since24h } }),
+        MailLog.countDocuments({ status: 'sent', sentAt: { $gte: since24h } }),
+      ]);
+      mailHealth = { failedOutstanding, failedRecent, sentRecent };
+    }
+
     res.json({
       totalItems, totalCopies, available, issued, overdue, activeUsers, pendingUsers,
       outstandingFinesTotal: outstandingFines.total, outstandingFinesCount: outstandingFines.count,
-      itemsByHome, itemsByCategory, recentIssues, recentReturns, monthly,
+      itemsByHome, itemsByCategory, recentIssues, recentReturns, monthly, mailHealth,
     });
   } catch (err) { next(err); }
 });
