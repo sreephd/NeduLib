@@ -43,8 +43,24 @@ function normalizeMobile(input) {
 
 function maskMobile(m) { return m ? m.slice(0, 3) + '•'.repeat(Math.max(0, m.length - 6)) + m.slice(-3) : ''; }
 
+/** Real format validation for a member-submitted UPI payment reference, not just a digit count for
+ *  its own sake: every UPI transfer settles with a bank-assigned UTR (also called an RRN —
+ *  Retrieval Reference Number) which NPCI defines as exactly 12 numeric digits, the same number
+ *  every UPI app (GPay/PhonePe/Paytm/BHIM/etc) shows the payer after a successful transfer. So this
+ *  checks the submitted text against that actual standard — not an arbitrary length. It still can't
+ *  confirm the money really moved (that needs a bank/gateway API integration, e.g. Razorpay webhooks),
+ *  so an administrator still manually cross-checks the reference against their bank statement before
+ *  confirming the payment; this just catches obviously-wrong or placeholder text (e.g. "paid", "123",
+ *  a phone number) before it reaches that admin queue. */
+function upiReferenceProblem(reference) {
+  const cleaned = String(reference || '').replace(/[\s-]/g, '');
+  if (!cleaned) return 'Please enter the UPI payment reference (UTR) number.';
+  if (!/^\d{12}$/.test(cleaned)) return 'Please enter the 12-digit UPI reference/UTR number shown in your UPI app after payment (e.g. 123456789012) — not a different code.';
+  return null;
+}
+
 module.exports = {
   hashPassword, comparePassword, passwordProblems,
   signAccessToken, signRefreshToken, verifyAccessToken, verifyRefreshToken, newTokenId,
-  normalizeMobile, maskMobile,
+  normalizeMobile, maskMobile, upiReferenceProblem,
 };
