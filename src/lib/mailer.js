@@ -72,9 +72,23 @@ async function sendMail({ to, subject, title, bodyHtml }) {
     // and a timeout all look identical from .message alone, and distinguishing them is the whole
     // point of being able to diagnose "why is mail slow/failing" from Render's logs.
     console.error('[mailer] send failed:', err);
-    MailLog.create({ to, subject, html, status: 'failed', attempts: 1, lastError: String(err && err.message || err) }).catch(() => {});
+    MailLog.create({ to, subject, html, status: 'failed', attempts: 1, lastError: describeMailError(err) }).catch(() => {});
     return { delivered: false, error: err.message };
   }
+}
+
+/** nodemailer's `.message` alone often reads as a generic "Invalid login" or "Connection timeout"
+ *  with no way to tell a wrong password apart from Gmail rejecting the From address apart from a
+ *  stalled network — but SMTP errors carry a numeric `responseCode` and the server's own response
+ *  text in `.response`, which pin down the real cause. Surfacing those in the admin-visible Mail Log
+ *  (see misc.routes.js `GET /mail-log`) is what actually lets an admin diagnose a failure themselves
+ *  without needing Render's server console. */
+function describeMailError(err) {
+  const parts = [String((err && err.message) || err)];
+  if (err && err.responseCode) parts.push(`(SMTP ${err.responseCode})`);
+  if (err && err.response && err.response !== err.message) parts.push(`— ${err.response}`);
+  if (err && err.code && err.code !== 'EENVELOPE') parts.push(`[${err.code}]`);
+  return parts.join(' ').slice(0, 500);
 }
 
 const MAX_MAIL_ATTEMPTS = 6;
@@ -100,7 +114,7 @@ async function retryFailedMail() {
       console.log(`[mailer] retry succeeded for "${row.subject}" to ${row.to} (attempt ${row.attempts})`);
     } catch (err) {
       row.attempts += 1;
-      row.lastError = String(err && err.message || err);
+      row.lastError = describeMailError(err);
       await row.save();
     }
   }
