@@ -3,6 +3,7 @@ const router = require('express').Router();
 const Item = require('../models/Item');
 const Copy = require('../models/Copy');
 const Feedback = require('../models/Feedback');
+const Reservation = require('../models/Reservation');
 const inventoryService = require('../services/inventoryService');
 const { requireAuth, requireStaff } = require('../middleware/auth');
 const { Errors } = require('../lib/errors');
@@ -55,7 +56,15 @@ router.get('/:id', async (req, res, next) => {
     const copies = await Copy.find({ itemId: item._id }).populate('homeId', 'name shortCode').lean();
     const feedback = await Feedback.find({ itemId: item._id }).sort({ createdAt: -1 }).limit(50)
       .populate('userId', 'fullName').lean();
-    res.json({ item, copies, feedback });
+    // Reservation/waiting-list context: how many are already waiting, and whether the signed-in
+    // viewer (if any) already has an active reservation on this title — lets the item-detail page show
+    // "Reserve" / "You're #N in line" / "Ready — scan to collect" without a second round trip.
+    const waitingCount = await Reservation.countDocuments({ itemId: item._id, status: 'waiting' });
+    let myReservation = null;
+    if (req.user) {
+      myReservation = await Reservation.findOne({ itemId: item._id, userId: req.user._id, status: { $in: ['waiting', 'ready'] } }).lean();
+    }
+    res.json({ item, copies, feedback, waitingCount, myReservation });
   } catch (err) { next(err); }
 });
 
