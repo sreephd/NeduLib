@@ -566,9 +566,10 @@ function itemCardHtml(i) {
 Views.itemDetail = async ({ id }) => {
   let data;
   try { data = await Api.get(`/api/items/${id}`); } catch (e) { Toast.error(friendlyError(e)); return Views.notFound(); }
-  const { item, copies, feedback = [] } = data;
+  const { item, copies, feedback = [], waitingCount = 0, myReservation = null } = data;
   const homeGroups = {};
   for (const c of copies) { const hn = c.homeId?.name || "Unknown home"; (homeGroups[hn] ||= []).push(c); }
+  const totalAvailable = copies.filter((c) => c.status === "available").length;
   return `<section class="section-tight"><div class="wrap-narrow">
     ${item.photoUrl ? `<div class="item-detail-photo"><img src="${item.photoUrl}" alt=""></div>` : ""}
     <span class="item-type-badge">${TYPE_LABEL[item.itemType] || item.itemType}</span>
@@ -581,14 +582,49 @@ Views.itemDetail = async ({ id }) => {
         <strong>${esc(home)}</strong> — ${cs.filter(c=>c.status==="available").length} of ${cs.length} available
         <div class="small muted" style="margin-top:6px">${cs.map(c=>`<span class="badge ${c.status==='available'?'badge-green':'badge-gray'}" style="margin-right:6px">${c._id}: ${c.status}${c.shelfLocation?` · Shelf ${esc(c.shelfLocation)}`:""}</span>`).join("")}</div>
       </div>`).join("") || `<p class="muted">No physical copies catalogued yet.</p>`}
-    <div style="margin-top:24px">
-      ${State.user ? `<a class="btn btn-primary" href="#/scan">Scan & Borrow a copy →</a>` : `<a class="btn btn-primary" href="#/login">Sign in to borrow →</a>`}
-    </div>
+    <div id="item-action-slot" style="margin-top:24px">${itemActionHtml(item, copies, totalAvailable, waitingCount, myReservation)}</div>
     ${feedback.length ? `
     <h3 style="margin-top:28px">Member feedback</h3>
     ${feedback.map((f)=>`<div class="card-flat" style="margin-bottom:10px"><p style="margin:0">${esc(f.comment)}</p><p class="small muted" style="margin:6px 0 0">— ${esc(f.userId?.fullName||"A family member")}, ${fmtDate(String(f.createdAt).slice(0,10))}</p></div>`).join("")}
     ` : ""}
   </div></section>`;
+};
+
+/** The main call-to-action under "Availability by home" — either the ordinary Scan & Borrow link, or,
+ *  when every copy is currently checked out (or held for someone else), the reservation/waiting-list
+ *  UI: a "Reserve this title" button, this member's own queue position, or a "ready to collect" notice
+ *  with a deadline, matching whatever Reservation.status GET /api/items/:id reported for them. */
+function itemActionHtml(item, copies, totalAvailable, waitingCount, myReservation) {
+  if (totalAvailable > 0) {
+    return State.user ? `<a class="btn btn-primary" href="#/scan">Scan & Borrow a copy →</a>` : `<a class="btn btn-primary" href="#/login">Sign in to borrow →</a>`;
+  }
+  if (!copies.length) return ""; // "No physical copies catalogued yet" already covers this above
+  if (!State.user) return `<a class="btn btn-primary" href="#/login">Sign in to reserve this title →</a>`;
+  if (myReservation) {
+    if (myReservation.status === "ready") {
+      return `<div class="card-flat" style="border-color:var(--gold)">
+        <strong>Ready for you to collect!</strong> Scan it under Scan &amp; Borrow${myReservation.expiresAt ? ` by <strong>${fmtDateTime(myReservation.expiresAt)}</strong>` : ""} — after that it moves to the next member in line.
+        <div style="margin-top:10px"><a class="btn btn-sm btn-primary" href="#/scan">Scan & Borrow →</a> <button class="btn btn-sm btn-outline" onclick="cancelMyReservation('${myReservation._id}')">Cancel reservation</button></div>
+      </div>`;
+    }
+    return `<div class="card-flat">
+      Every copy of this title is currently out. You're <strong>#${myReservation.position || "?"}</strong> in line — we'll email you the moment one is held just for you.
+      <div style="margin-top:10px"><button class="btn btn-sm btn-outline" onclick="cancelMyReservation('${myReservation._id}')">Cancel reservation</button></div>
+    </div>`;
+  }
+  return `<div class="card-flat">
+    Every copy of this title is currently out${waitingCount ? ` — ${waitingCount} member(s) already waiting` : ""}.
+    <div style="margin-top:10px"><button class="btn btn-primary" onclick="reserveThisItem('${item._id}')">Reserve this title</button></div>
+  </div>`;
+}
+window.reserveThisItem = async (itemId) => {
+  try { const r = await Api.post("/api/reservations", { itemId }); Toast.ok(`Reserved — you're #${r.position} in line.`); Router.resolve(); }
+  catch (err) { Toast.error(friendlyError(err)); }
+};
+window.cancelMyReservation = async (id) => {
+  if (!(await confirmDialog("Cancel this reservation?"))) return;
+  try { await Api.del(`/api/reservations/${id}`); Toast.ok("Reservation cancelled."); Router.resolve(); }
+  catch (err) { Toast.error(friendlyError(err)); }
 };
 
 Views.support = async () => {
@@ -1090,7 +1126,7 @@ const Sticker = {
    ===================================================================================================== */
 const MEMBER_NAV = [
   ["#/dashboard", "Dashboard"], ["#/collection", "Browse Collection"], ["#/scan", "Scan & Borrow"],
-  ["#/my-books", "My Books"], ["#/fines", "Fines & Payments"], ["#/profile", "Profile"],
+  ["#/my-books", "My Books"], ["#/my-reservations", "My Reservations"], ["#/fines", "Fines & Payments"], ["#/profile", "Profile"],
 ];
 function memberSidebar() { return `<div class="sidebar-group">${MEMBER_NAV.map(([h, l]) => UI.sidebarLink(h, l)).join("")}</div>`; }
 
@@ -1191,6 +1227,33 @@ Views.myBooks = async () => {
   return UI.dashboardShell(memberSidebar(), content, "My Books");
 };
 
+/** A member's own reservation queue: waiting (with live position), ready (with the collect-by
+ *  deadline), and history (fulfilled/cancelled/expired) — newest first. Cancelling here uses the same
+ *  DELETE /api/reservations/:id as the item-detail page's Cancel button. */
+const RESERVATION_STATUS_BADGE = {
+  waiting: '<span class="badge badge-gray">Waiting</span>',
+  ready: '<span class="badge badge-gold">Ready to collect</span>',
+  fulfilled: '<span class="badge badge-green">Collected</span>',
+  cancelled: '<span class="badge badge-gray">Cancelled</span>',
+  expired: '<span class="badge badge-red">Hold expired</span>',
+};
+Views.myReservations = async () => {
+  const { reservations } = await Api.get("/api/reservations/mine");
+  const content = `<div class="table-wrap"><table><thead><tr><th>Title</th><th>Placed</th><th>Status</th><th></th></tr></thead><tbody>
+    ${reservations.map((r) => {
+      const title = r.itemId?.title || "—";
+      let statusCell = RESERVATION_STATUS_BADGE[r.status] || r.status;
+      if (r.status === "waiting") statusCell += ` <span class="small muted">— #${r.position || "?"} in line</span>`;
+      if (r.status === "ready") statusCell += r.expiresAt ? ` <span class="small muted">— by ${fmtDateTime(r.expiresAt)}</span>` : "";
+      const canCancel = r.status === "waiting" || r.status === "ready";
+      return `<tr><td>${esc(title)}</td><td>${fmtDateTime(r.createdAt)}</td><td>${statusCell}</td>
+        <td>${canCancel ? `<button class="btn btn-sm btn-outline" onclick="cancelMyReservation('${r._id}')">Cancel</button>` : ""}
+        ${r.status === "ready" && r.itemId ? `<a class="btn btn-sm btn-primary" href="#/scan" style="margin-left:6px">Scan & Borrow</a>` : ""}</td></tr>`;
+    }).join("")}
+  </tbody></table></div>${reservations.length ? "" : '<div class="empty-state">You have no reservations. Browse the collection and reserve a title that\'s fully checked out.</div>'}`;
+  return UI.dashboardShell(memberSidebar(), content, "My Reservations");
+};
+
 Views.fines = async () => {
   const { fines } = await Api.get("/api/fines/mine");
   const content = `<div class="table-wrap"><table><thead><tr><th>Date</th><th>Days overdue</th><th>Amount</th><th>Status</th><th></th></tr></thead><tbody>
@@ -1258,7 +1321,7 @@ Views.profile = async () => {
 const ADMIN_NAV = [
   { label: "Dashboard", links: [["#/admin", "Dashboard"]] },
   { label: "Inventory", links: [["#/admin/inventory/add", "Add Item"], ["#/admin/inventory/items", "Manage Items"], ["#/admin/inventory/copies", "Manage Copies"], ["#/admin/inventory/scan", "Scan Item"], ["#/admin/inventory/categories", "Categories"], ["#/admin/inventory/homes", "Homes/Locations"]] },
-  { label: "Circulation", links: [["#/admin/loans/all", "Issue Records"], ["#/admin/return", "Return Item"], ["#/admin/loans/active", "Active Loans"], ["#/admin/loans/overdue", "Overdue Items"]] },
+  { label: "Circulation", links: [["#/admin/loans/all", "Issue Records"], ["#/admin/return", "Return Item"], ["#/admin/loans/active", "Active Loans"], ["#/admin/loans/overdue", "Overdue Items"], ["#/admin/reservations/all", "Reservations"]] },
   { label: "Users", links: [["#/admin/users/all", "All Users"], ["#/admin/users/pending", "Pending Verification"], ["#/admin/users/active", "Active Users"], ["#/admin/users/suspended", "Suspended Users"]] },
   { label: "Fines & Payments", links: [["#/admin/fines", "Outstanding Fines"], ["#/admin/payments", "Payments"], ["#/admin/payments/history", "Payment History"]] },
   { label: "Reports", links: [["#/admin/reports/issues", "Issues"], ["#/admin/reports/returns", "Returns"], ["#/admin/reports/fine_defaulters", "Fine Defaulters"], ["#/admin/reports/home_inventory", "Home-wise Inventory"], ["#/admin/reports/home_circulation", "Home-wise Circulation"], ["#/admin/reports/inventory", "Inventory"]] },
@@ -1298,6 +1361,7 @@ Views.admin.dashboard = async () => {
       <div class="stat-card"><div class="num">${s.activeUsers}</div><div class="label">Active users</div></div>
       <div class="stat-card"><div class="num">${s.pendingUsers}</div><div class="label">Pending verification</div></div>
       <div class="stat-card"><div class="num">${money(s.outstandingFinesTotal)}</div><div class="label">Outstanding fines (${s.outstandingFinesCount})</div></div>
+      <div class="stat-card"><div class="num">${s.activeReservations ?? 0}</div><div class="label">Active reservations</div></div>
     </div>
     ${s.pendingUsers > 0 ? `<div class="card" style="margin-top:20px;border-color:var(--gold)"><strong>${s.pendingUsers} member(s) are waiting for approval.</strong> <a href="#/admin/users/pending">Review now →</a></div>` : ""}
     <div class="grid grid-2" style="margin-top:24px">
@@ -1646,6 +1710,34 @@ Views.admin.loans = async ({ status }) => {
   return adminShell(content, LOAN_STATUS_TITLES[status] || "Loans");
 };
 
+/* ---- Circulation: Reservations (not home-scoped — see reservationsService.listAll for why) ---- */
+const RESERVATION_ADMIN_TABS = [["all", "All"], ["waiting", "Waiting"], ["ready", "Ready to collect"], ["history", "History"]];
+Views.admin.reservations = async ({ status }) => {
+  const filter = status || "all";
+  const { reservations: all } = await Api.get("/api/reservations");
+  const reservations = filter === "all" ? all
+    : filter === "history" ? all.filter((r) => ["fulfilled", "cancelled", "expired"].includes(r.status))
+    : all.filter((r) => r.status === filter);
+  const content = `
+    <div class="toolbar" style="margin-bottom:14px">${RESERVATION_ADMIN_TABS.map(([v, l]) => `<a class="btn btn-sm ${filter === v ? "btn-primary" : "btn-outline"}" href="#/admin/reservations/${v}">${l}</a>`).join("")}</div>
+    <div class="table-wrap"><table><thead><tr><th>Title</th><th>Member</th><th>Placed</th><th>Status</th><th></th></tr></thead><tbody>
+    ${reservations.map((r) => {
+      let statusCell = RESERVATION_STATUS_BADGE[r.status] || r.status;
+      if (r.status === "ready" && r.expiresAt) statusCell += ` <span class="small muted">— by ${fmtDateTime(r.expiresAt)}</span>`;
+      const canCancel = r.status === "waiting" || r.status === "ready";
+      return `<tr><td>${esc(r.itemId?.title || "—")}</td><td>${esc(r.userId?.fullName || "—")}<div class="small muted">${esc(r.userId?.libraryUserNumber || "")}</div></td>
+        <td>${fmtDateTime(r.createdAt)}</td><td>${statusCell}</td>
+        <td>${canCancel ? `<button class="btn btn-sm btn-outline" onclick="adminCancelReservation('${r._id}')">Cancel</button>` : ""}</td></tr>`;
+    }).join("")}
+    </tbody></table></div>${reservations.length ? "" : '<div class="empty-state">Nothing to show here.</div>'}`;
+  return adminShell(content, "Reservations");
+};
+window.adminCancelReservation = async (id) => {
+  if (!(await confirmDialog("Cancel this member's reservation? If a copy is currently being held for them, it will move on to the next member in line."))) return;
+  try { await Api.del(`/api/reservations/${id}`); Toast.ok("Reservation cancelled."); Router.resolve(); }
+  catch (err) { Toast.error(friendlyError(err)); }
+};
+
 /* ---- Users ---- */
 const USER_STATUS_TITLES = { all: "All Users", pending: "Pending Verification", active: "Active Users", suspended: "Suspended Users" };
 function homeNameById(id) { const h = State.homes.find((x) => x._id === id); return h ? h.name : ""; }
@@ -1978,11 +2070,18 @@ Views.admin.policies = async () => {
       <div class="form-group"><label>Amount (₹)</label><input type="number" name="registrationFeeAmount" value="${p.registrationFeeAmount ?? 49}" min="0"></div>
       <p class="help-text">Charged once at sign-up via the UPI QR above — new members must enter a payment reference before they can register. Set to 0 to stop requiring it.</p>
     </fieldset>
+    <fieldset><legend>Reservations / waiting list</legend>
+      <div class="grid grid-2">
+        <div class="form-group"><label>Max active reservations per member</label><input type="number" name="maxActiveReservations" value="${p.maxActiveReservations ?? 3}" min="1"></div>
+        <div class="form-group"><label>Hold period once ready (hours)</label><input type="number" name="reservationHoldHours" value="${p.reservationHoldHours ?? 48}" min="1"></div>
+      </div>
+      <p class="help-text">When a copy of a reserved title is returned, it's held just for the next member in line for this many hours before it moves on to whoever's next.</p>
+    </fieldset>
     <button class="btn btn-primary" type="submit">Save policy</button>
   </form></div>`;
   setTimeout(() => document.getElementById("policy-form").addEventListener("submit", async (e) => {
     e.preventDefault(); const f = Object.fromEntries(new FormData(e.target));
-    try { const r = await Api.patch("/api/policy", { loanDays:+f.loanDays, maxActiveLoans:+f.maxActiveLoans, finePerDay:+f.finePerDay, renewalDays:+f.renewalDays, rulesText:f.rulesText, upiVpa:f.upiVpa, upiPayeeName:f.upiPayeeName, registrationFeeAmount:+f.registrationFeeAmount });
+    try { const r = await Api.patch("/api/policy", { loanDays:+f.loanDays, maxActiveLoans:+f.maxActiveLoans, finePerDay:+f.finePerDay, renewalDays:+f.renewalDays, rulesText:f.rulesText, upiVpa:f.upiVpa, upiPayeeName:f.upiPayeeName, registrationFeeAmount:+f.registrationFeeAmount, maxActiveReservations:+f.maxActiveReservations, reservationHoldHours:+f.reservationHoldHours });
       State.policy = r.policy; Toast.ok("Policy saved."); } catch (err) { Toast.error(friendlyError(err)); }
   }), 0);
   return adminShell(content, "Library Policies");
@@ -2051,6 +2150,7 @@ Router.add("/setup", Views.firstAdminSetup);
 Router.add("/dashboard", Views.dashboard, { requireAuth: true });
 Router.add("/scan", Views.scan, { requireAuth: true });
 Router.add("/my-books", Views.myBooks, { requireAuth: true });
+Router.add("/my-reservations", Views.myReservations, { requireAuth: true });
 Router.add("/fines", Views.fines, { requireAuth: true });
 Router.add("/profile", Views.profile, { requireAuth: true });
 
@@ -2064,6 +2164,7 @@ Router.add("/admin/inventory/scan", Views.admin.scanItem, { requireStaff: true }
 Router.add("/admin/inventory/categories", Views.admin.categories, { requireStaff: true });
 Router.add("/admin/return", Views.admin.returnItem, { requireStaff: true });
 Router.add("/admin/loans/:status", Views.admin.loans, { requireStaff: true });
+Router.add("/admin/reservations/:status", Views.admin.reservations, { requireStaff: true });
 Router.add("/admin/users/:status", Views.admin.users, { requireStaff: true });
 Router.add("/admin/fines", Views.admin.fines, { requireStaff: true });
 Router.add("/admin/payments", Views.admin.payments, { requireStaff: true });
