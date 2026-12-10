@@ -37,8 +37,25 @@ async function fixLibraryUserNumberNulls() {
   return result;
 }
 
+/** One-time, idempotent cleanup for a design change: user deletion used to be a soft-delete (the
+ *  document stayed in the database with `status:'deleted'`, visible on a dedicated "Deleted Users"
+ *  screen with a Restore option). That was explicitly asked to be replaced with a genuine, permanent
+ *  delete with nothing kept separately — `status:'deleted'` is no longer even a valid enum value on
+ *  the schema (see models/User.js). This clears out any row left over from before that change, using
+ *  a raw string match on the stored field (not the Mongoose model, so it isn't blocked by the schema
+ *  no longer declaring that enum value). Safe to run on every boot: once no such row remains, the
+ *  query matches nothing and this is a no-op. */
+async function hardDeleteSoftDeletedUsers() {
+  const User = require('./models/User');
+  const result = await User.collection.deleteMany({ status: 'deleted' });
+  if (result.deletedCount) {
+    console.log(`[migrate] permanently removed ${result.deletedCount} previously soft-deleted user(s) — see src/db.js for why this was needed.`);
+  }
+  return result;
+}
+
 async function disconnectDb() {
   await mongoose.disconnect();
 }
 
-module.exports = { connectDb, disconnectDb, fixLibraryUserNumberNulls, mongoose };
+module.exports = { connectDb, disconnectDb, fixLibraryUserNumberNulls, hardDeleteSoftDeletedUsers, mongoose };
