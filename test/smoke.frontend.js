@@ -69,6 +69,7 @@ function fixtureFor(method, url) {
     recentIssues: [LOAN], recentReturns: [], monthly: [{ month: '2026-11', issues: 3, returns: 2 }],
   };
   if (p === '/api/audit') return { logs: [{ createdAt: new Date().toISOString(), actorName: 'Admin', action: 'user.approved', entityType: 'user', entityId: USER_ID }], total: 1 };
+  if (p === '/api/mail-log') return { failed: [], summary: { failedOutstanding: 0, failedRecent: 0, sentRecent: 3 } };
   if (p === '/api/auth/setup-status') return { available: true };
   if (p === '/api/auth/bootstrap-admin' && method === 'POST') return { ok: true, libraryUserNumber: 'NEDU_0001', message: 'Administrator account created — you can now sign in.' };
   if (p.startsWith('/api/reports/')) return { title: 'Test Report', columns: [{ key: 'a', label: 'A' }], rows: [{ a: 1 }], range: { from: '2026-11-01', to: '2026-11-30' } };
@@ -150,8 +151,8 @@ async function run() {
   const adminPages = [
     '/admin', '/admin/inventory/add', '/admin/inventory/items', '/admin/inventory/copies', '/admin/inventory/scan',
     '/admin/inventory/categories', '/admin/inventory/homes', '/admin/return', '/admin/loans/all', '/admin/loans/active',
-    '/admin/loans/overdue', '/admin/users/all', '/admin/users/pending', '/admin/users/deleted', '/admin/fines', '/admin/payments',
-    '/admin/payments/history', '/admin/reports/issues', '/admin/reports/home_inventory', '/admin/policies', '/admin/audit',
+    '/admin/loans/overdue', '/admin/users/all', '/admin/users/pending', '/admin/fines', '/admin/payments',
+    '/admin/payments/history', '/admin/reports/issues', '/admin/reports/home_inventory', '/admin/policies', '/admin/audit', '/admin/mail-log',
   ];
   for (const hash of adminPages) await checkPage('admin', hash, { asAdmin: true });
 
