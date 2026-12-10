@@ -12,6 +12,7 @@ const Fine = require('../models/Fine');
 const Home = require('../models/Home');
 const Category = require('../models/Category');
 const MailLog = require('../models/MailLog');
+const Reservation = require('../models/Reservation');
 const { getPolicy, Policy } = require('../models/Policy');
 const { requireAuth, requireAdmin, requireStaff } = require('../middleware/auth');
 const { homeCopyCodes, homeUserIds } = require('../lib/scope');
@@ -114,6 +115,10 @@ router.get('/stats', requireAuth, requireStaff, async (req, res, next) => {
       User.countDocuments({ status: 'active', ...userHomeFilter }),
       User.countDocuments({ status: 'pending', ...userHomeFilter }),
     ]);
+    // Not home-scoped even for a sub-admin's dashboard — a reservation belongs to a title, which (like
+    // itemsByCategory below) isn't tied to one home, so this is always the whole library's count.
+    const activeReservations = await Reservation.countDocuments({ status: { $in: ['waiting', 'ready'] } });
+
     const outstandingFinesAgg = await Fine.aggregate([
       { $match: { status: 'unpaid', ...(scope ? { userId: { $in: scopedUserIds.map((id) => new (require('mongoose').Types.ObjectId)(id)) } } : {}) } },
       { $group: { _id: null, total: { $sum: '$amount' }, count: { $sum: 1 } } },
@@ -156,6 +161,7 @@ router.get('/stats', requireAuth, requireStaff, async (req, res, next) => {
     res.json({
       totalItems, totalCopies, available, issued, overdue, activeUsers, pendingUsers,
       outstandingFinesTotal: outstandingFines.total, outstandingFinesCount: outstandingFines.count,
+      activeReservations,
       itemsByHome, itemsByCategory, recentIssues, recentReturns, monthly,
     });
   } catch (err) { next(err); }
