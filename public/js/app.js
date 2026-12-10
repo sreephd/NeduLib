@@ -345,7 +345,7 @@ const UI = {
   footer() {
     return `<footer class="site-footer"><div class="wrap">
       <div><div class="brand" style="color:#fff;margin-bottom:10px"><span class="brand-mark">N</span><span class="brand-text" style="color:#fff"><div class="name" style="color:#fff">NeduLib</div><div class="sub" style="color:#b7c7bc">Nedumpally Family Library</div></span></div>
-        <p>Preserving our family's knowledge — a private catalogue and circulation system for books, CDs, DVDs, and cassettes across every Nedumpally home.</p></div>
+        <p>Preserving our Family's knowledge — a private catalogue and circulation system for books, CDs, DVDs, and cassettes across every Nedumpally home.</p></div>
       <div><h4>Explore</h4><p><a href="#/collection">Browse Collection</a></p><p><a href="#/homes">Library Homes</a></p><p><a href="#/how-it-works">How It Works</a></p><p><a href="#/about">About NeduLib</a></p></div>
       <div><h4>Account</h4><p><a href="#/login">Sign In</a></p><p><a href="#/register">Register</a></p><p><a href="#/support">Support</a></p></div>
       <div><h4>Contact</h4><p style="color:#e7efe9">Sreekumar Nedumpally</p><p><a href="mailto:sreenedumpally@gmail.com">sreenedumpally@gmail.com</a></p></div>
@@ -400,7 +400,7 @@ Views.home = async () => {
   return `
   <section class="hero"><div class="wrap">
     <div class="eyebrow">Nedumpally Family Library</div>
-    <h1>Preserving our family's knowledge.</h1>
+    <h1>Preserving our Family's knowledge.</h1>
     <p class="lead">NeduLib catalogues and responsibly circulates the books, CDs, DVDs, and cassettes our family has gathered across different Branches (Homes).</p>
     <form class="hero-search" onsubmit="event.preventDefault(); location.hash='#/collection?q='+encodeURIComponent(this.q.value)">
       <input name="q" type="text" placeholder="Search the collection — title, author, ISBN…">
@@ -1259,14 +1259,14 @@ const ADMIN_NAV = [
   { label: "Dashboard", links: [["#/admin", "Dashboard"]] },
   { label: "Inventory", links: [["#/admin/inventory/add", "Add Item"], ["#/admin/inventory/items", "Manage Items"], ["#/admin/inventory/copies", "Manage Copies"], ["#/admin/inventory/scan", "Scan Item"], ["#/admin/inventory/categories", "Categories"], ["#/admin/inventory/homes", "Homes/Locations"]] },
   { label: "Circulation", links: [["#/admin/loans/all", "Issue Records"], ["#/admin/return", "Return Item"], ["#/admin/loans/active", "Active Loans"], ["#/admin/loans/overdue", "Overdue Items"]] },
-  { label: "Users", links: [["#/admin/users/all", "All Users"], ["#/admin/users/pending", "Pending Verification"], ["#/admin/users/active", "Active Users"], ["#/admin/users/suspended", "Suspended Users"], ["#/admin/users/deleted", "Deleted Users"]] },
+  { label: "Users", links: [["#/admin/users/all", "All Users"], ["#/admin/users/pending", "Pending Verification"], ["#/admin/users/active", "Active Users"], ["#/admin/users/suspended", "Suspended Users"]] },
   { label: "Fines & Payments", links: [["#/admin/fines", "Outstanding Fines"], ["#/admin/payments", "Payments"], ["#/admin/payments/history", "Payment History"]] },
   { label: "Reports", links: [["#/admin/reports/issues", "Issues"], ["#/admin/reports/returns", "Returns"], ["#/admin/reports/fine_defaulters", "Fine Defaulters"], ["#/admin/reports/home_inventory", "Home-wise Inventory"], ["#/admin/reports/home_circulation", "Home-wise Circulation"], ["#/admin/reports/inventory", "Inventory"]] },
-  { label: "System", links: [["#/admin/policies", "Library Policies"], ["#/admin/site-feedback", "Visitor Feedback"], ["#/admin/audit", "Audit Logs"]] },
+  { label: "System", links: [["#/admin/policies", "Library Policies"], ["#/admin/site-feedback", "Visitor Feedback"], ["#/admin/audit", "Audit Logs"], ["#/admin/mail-log", "Mail Log"]] },
 ];
 // Links hidden from a home-scoped sub-admin: they affect the whole library (Homes/Locations, Library
 // Policies), or are a main-admin-only record (Audit Logs) — see the clarifying decision in delivery notes.
-const SUBADMIN_HIDDEN_LINKS = new Set(["#/admin/inventory/homes", "#/admin/policies", "#/admin/audit", "#/admin/users/deleted"]);
+const SUBADMIN_HIDDEN_LINKS = new Set(["#/admin/inventory/homes", "#/admin/policies", "#/admin/audit", "#/admin/mail-log"]);
 function adminSidebar() {
   const nav = isSubadmin()
     ? ADMIN_NAV.map((g) => ({ ...g, links: g.links.filter(([h]) => !SUBADMIN_HIDDEN_LINKS.has(h)) })).filter((g) => g.links.length)
@@ -1300,10 +1300,6 @@ Views.admin.dashboard = async () => {
       <div class="stat-card"><div class="num">${money(s.outstandingFinesTotal)}</div><div class="label">Outstanding fines (${s.outstandingFinesCount})</div></div>
     </div>
     ${s.pendingUsers > 0 ? `<div class="card" style="margin-top:20px;border-color:var(--gold)"><strong>${s.pendingUsers} member(s) are waiting for approval.</strong> <a href="#/admin/users/pending">Review now →</a></div>` : ""}
-    ${s.mailHealth && s.mailHealth.failedOutstanding > 0 ? `<div class="card" style="margin-top:12px;border-color:var(--red)">
-      <strong>Email delivery trouble: ${s.mailHealth.failedOutstanding} message(s) haven't gone out${s.mailHealth.failedRecent ? ` (${s.mailHealth.failedRecent} in the last 24 hours)` : ""}.</strong>
-      <p class="small muted" style="margin:4px 0 0">They're retried automatically every 10 minutes, so most clear on their own. If this number keeps growing, it usually means Gmail is rejecting or throttling the account — see a member's profile for a one-off "Resend email" option, or check the server logs for the exact SMTP error.</p>
-    </div>` : ""}
     <div class="grid grid-2" style="margin-top:24px">
       <div class="card"><h4>Issues &amp; returns (last 6 months)</h4><canvas id="chart-trend" height="180"></canvas></div>
       <div class="card"><h4>Copies by home</h4><canvas id="chart-home" height="180"></canvas></div>
@@ -1651,20 +1647,15 @@ Views.admin.loans = async ({ status }) => {
 };
 
 /* ---- Users ---- */
-const USER_STATUS_TITLES = { all: "All Users", pending: "Pending Verification", active: "Active Users", suspended: "Suspended Users", deleted: "Deleted Users" };
+const USER_STATUS_TITLES = { all: "All Users", pending: "Pending Verification", active: "Active Users", suspended: "Suspended Users" };
 function homeNameById(id) { const h = State.homes.find((x) => x._id === id); return h ? h.name : ""; }
 Views.admin.users = async ({ status }) => {
-  // "all" (no filter) now excludes deleted members server-side — a deleted entry no longer reappears
-  // in All Users at all. "Deleted Users" is a dedicated status filter (main-admin-only, same as
-  // Delete/Restore themselves) for the rare case of needing to find and restore one.
   const q = status === "all" ? "" : `?status=${status}`;
   const { users } = await Api.get(`/api/users${q}`);
   // Bulk checkbox selection (Delete / Edit email / Edit library ID from one toolbar) is a main-admin
   // tool only — a sub-admin never gets to delete or hand-edit these fields, same restriction as the
-  // individual Delete/Make-admin buttons in userRowActions() below. Not shown on the Deleted Users
-  // view itself — every row there is already deleted, so bulk-delete/edit don't apply; Restore is
-  // still available per-row via userRowActions().
-  const canBulk = isAdmin() && status !== "deleted";
+  // individual Delete/Make-admin buttons in userRowActions() below.
+  const canBulk = isAdmin();
   const content = `
     ${canBulk ? `<div class="toolbar" id="users-bulk-toolbar">
       <span class="small muted" id="users-bulk-count">0 selected</span>
@@ -1676,7 +1667,7 @@ Views.admin.users = async ({ status }) => {
       ${canBulk ? `<th><input type="checkbox" id="users-select-all"></th>` : ""}
       <th>Name</th><th>Mobile</th><th>Email</th><th>Library #</th><th>Home</th><th>Role</th><th>Status</th><th>Registration fee</th><th></th></tr></thead><tbody>
     ${users.map((u) => `<tr data-user-row="${u._id}">
-      ${canBulk ? `<td><input type="checkbox" class="user-check" value="${u._id}" data-name="${esc(u.fullName)}" data-email="${esc(u.email)}" data-libnum="${esc(u.libraryUserNumber||"")}" ${u.status==="deleted"?"disabled":""}></td>` : ""}
+      ${canBulk ? `<td><input type="checkbox" class="user-check" value="${u._id}" data-name="${esc(u.fullName)}" data-email="${esc(u.email)}" data-libnum="${esc(u.libraryUserNumber||"")}"></td>` : ""}
       <td>${esc(u.fullName)}</td><td class="mono">${esc(u.mobile)}</td><td class="mono user-email-cell">${esc(u.email)}</td><td class="mono user-libnum-cell">${esc(u.libraryUserNumber||"—")}</td>
       <td class="small">${esc(homeNameById(u.homeId) || "—")}</td>
       <td>${roleBadgeHtml(u)}</td>
@@ -1705,7 +1696,7 @@ function wireUsersBulkToolbar() {
     const plural = rows.length > 1;
     const subject = plural ? `these ${rows.length} members` : names;
     const pronoun = plural ? "Their accounts will" : "Their account will";
-    if (!(await confirmDialog(`Delete ${subject}? ${pronoun} be deactivated and hidden from this list, but borrowing/fine history is kept. This can be undone from Restore while the account is still visible here.`, { danger: true, confirmLabel: "Delete" }))) return;
+    if (!(await confirmDialog(`Permanently delete ${subject}? ${pronoun} be removed completely and this cannot be undone. Their past loan/fine/payment history is kept for reports, but the account itself is gone for good.`, { danger: true, confirmLabel: "Delete permanently" }))) return;
     let okCount = 0;
     for (const c of rows) {
       try {
@@ -1758,7 +1749,6 @@ function roleBadgeHtml(u) {
 function statusBadgeHtml(status) {
   if (status === "active") return '<span class="badge badge-green">active</span>';
   if (status === "pending") return '<span class="badge badge-blue">pending</span>';
-  if (status === "deleted") return '<span class="badge badge-gray">deleted</span>';
   return '<span class="badge badge-red">' + esc(status) + '</span>';
 }
 function registrationFeeCellHtml(p) {
@@ -1768,10 +1758,6 @@ function registrationFeeCellHtml(p) {
 }
 function userRowActions(u) {
   const btns = [];
-  if (u.status === "deleted") {
-    if (isAdmin()) btns.push(`<button class="btn btn-sm btn-outline" onclick="restoreUser('${u._id}')">Restore</button>`);
-    return `<div class="row-actions">${btns.join(" ")}</div>`;
-  }
   if (u.status === "pending") { btns.push(`<button class="btn btn-sm btn-primary" onclick="approveUser('${u._id}')">Approve</button>`); btns.push(`<button class="btn btn-sm btn-outline" onclick="rejectUser('${u._id}')">Reject</button>`); }
   if (u.status === "active") btns.push(`<button class="btn btn-sm btn-outline" onclick="suspendUser('${u._id}')">Suspend</button>`);
   if (u.status === "suspended") btns.push(`<button class="btn btn-sm btn-outline" onclick="reactivateUser('${u._id}')">Reactivate</button>`);
@@ -1808,20 +1794,18 @@ window.resendNotification = async (id) => {
   catch (err) { Toast.error(friendlyError(err)); }
 };
 window.deleteUser = async (id, name) => {
-  if (!(await confirmDialog(`Delete ${esc(name)}? Their account will be deactivated and hidden from this list, but their borrowing/fine history is kept. This can be undone from Restore while the account is still visible here (e.g. by reopening this screen).`, { danger: true, confirmLabel: "Delete" }))) return;
+  if (!(await confirmDialog(`Permanently delete ${esc(name)}? Their account will be removed completely and this cannot be undone. Their past loan/fine/payment history is kept for reports, but the account itself is gone for good.`, { danger: true, confirmLabel: "Delete permanently" }))) return;
   try {
     await Api.del(`/api/users/${id}`);
-    Toast.ok("Member deleted.");
-    // Removed straight from the current view rather than re-fetched — a deleted member should
-    // disappear immediately, not linger inline with a "deleted" badge. The record itself is left
-    // exactly as before (status:'deleted', restorable) — see users.routes.js.
+    Toast.ok("Member permanently deleted.");
+    // Removed straight from the current view rather than re-fetched — the account no longer exists
+    // in the database at all (a real delete, not a status flag), so there's nothing to re-fetch.
     const row = document.querySelector(`tr[data-user-row="${id}"]`);
     if (row) row.remove(); else Router.resolve();
     const tbody = document.querySelector(".table-wrap tbody");
     if (tbody && !tbody.querySelector("tr")) Router.resolve();
   } catch (err) { Toast.error(friendlyError(err)); }
 };
-window.restoreUser = async (id) => { try { await Api.post(`/api/users/${id}/restore`); Toast.ok("Member restored."); Router.resolve(); } catch (err) { Toast.error(friendlyError(err)); } };
 
 /** Promote-to-sub-admin modal: a dropdown of every registered home, so the main admin picks exactly
  *  which home this person will administer (defaulting to their own, if they have one, but always
@@ -1920,7 +1904,7 @@ function reportStamp() { return new Date().toLocaleString("en-IN", { dateStyle: 
 
 function exportCsv(data) {
   const lines = [
-    `"NeduLib — Nedumpally Family Library"`, `"Preserving our family's knowledge."`, `"${data.title}"`, "",
+    `"NeduLib — Nedumpally Family Library"`, `"Preserving our Family's knowledge."`, `"${data.title}"`, "",
     data.columns.map((c) => c.label).join(","),
   ];
   for (const r of data.rows) lines.push(data.columns.map((c) => `"${String(r[c.key] ?? "").replace(/"/g,'""')}"`).join(","));
@@ -1930,7 +1914,7 @@ function exportCsv(data) {
 function exportXlsx(data) {
   const colCount = Math.max(1, data.columns.length);
   const aoa = [
-    ["NeduLib — Nedumpally Family Library"], ["Preserving our family's knowledge."], [data.title], [],
+    ["NeduLib — Nedumpally Family Library"], ["Preserving our Family's knowledge."], [data.title], [],
     data.columns.map((c) => c.label),
     ...data.rows.map((r) => data.columns.map((c) => r[c.key])),
     [], [`Generated ${reportStamp()} by ${reportAdminName()}`],
@@ -1946,7 +1930,7 @@ function pdfBrandHeader(doc, title) {
   doc.text("N", 18.5, 15.6, { align: "center" });
   doc.setTextColor(31, 77, 58); doc.setFontSize(13); doc.text("NeduLib", 27, 14);
   doc.setFont(undefined, "normal"); doc.setFontSize(8.5); doc.setTextColor(139, 144, 137);
-  doc.text("Nedumpally Family Library — Preserving our family's knowledge.", 27, 18.6);
+  doc.text("Nedumpally Family Library — Preserving our Family's knowledge.", 27, 18.6);
   doc.setFontSize(11); doc.setTextColor(28, 36, 32); doc.setFont(undefined, "bold");
   doc.text(title, 14, 28);
   doc.setDrawColor(228, 220, 196); doc.line(14, 31, doc.internal.pageSize.getWidth() - 14, 31);
@@ -2013,6 +1997,27 @@ Views.admin.auditLogs = async () => {
   return adminShell(content, "Audit Logs");
 };
 
+/* ---- System: Mail Log (read-only diagnostics for failed outgoing email) ----
+   Replaces the old dashboard "Email delivery trouble" warning card: a bare count wasn't actionable,
+   and the dashboard isn't the right place for a growing list of SMTP error text. Shows each failed
+   attempt's real error message (see mailer.js's describeMailError) so the admin can actually tell
+   whether it's a wrong password, Gmail rejecting the From address, a timeout, or something else —
+   instead of only knowing "mail isn't going out" without a reason. */
+Views.admin.mailLog = async () => {
+  const { failed, summary } = await Api.get("/api/mail-log");
+  const content = `
+    <div class="stat-row">
+      <div class="stat-card"><div class="num">${summary.failedOutstanding}</div><div class="label">Still failing (being retried)</div></div>
+      <div class="stat-card"><div class="num">${summary.failedRecent}</div><div class="label">Failed in last 24h</div></div>
+      <div class="stat-card"><div class="num">${summary.sentRecent}</div><div class="label">Sent in last 24h</div></div>
+    </div>
+    <p class="small muted" style="margin-top:16px">Failed sends are retried automatically every 10 minutes. If the same error keeps recurring below, that's the actual reason to fix (e.g. a wrong SMTP password, or Gmail rejecting the From address) — the per-member "Resend email" button won't help until the underlying cause is fixed.</p>
+    <div class="table-wrap" style="margin-top:12px"><table><thead><tr><th>When</th><th>To</th><th>Subject</th><th>Attempts</th><th>Last error</th></tr></thead><tbody>
+      ${failed.map((m) => `<tr><td class="small">${fmtDateTime(m.updatedAt)}</td><td class="mono small">${esc(m.to)}</td><td class="small">${esc(m.subject)}</td><td>${m.attempts}</td><td class="small" style="max-width:420px">${esc(m.lastError || "—")}</td></tr>`).join("")}
+    </tbody></table></div>${failed.length ? "" : '<div class="empty-state">No failed emails right now.</div>'}`;
+  return adminShell(content, "Mail Log");
+};
+
 /* ---- System: Visitor Feedback (read-only list of public suggestion-form submissions) ---- */
 Views.admin.siteFeedback = async () => {
   const { items } = await Api.get("/api/site-feedback");
@@ -2069,5 +2074,6 @@ Router.add("/admin/inventory/homes", Views.admin.homes, { requireAdmin: true });
 Router.add("/admin/policies", Views.admin.policies, { requireAdmin: true });
 Router.add("/admin/site-feedback", Views.admin.siteFeedback, { requireAdmin: true });
 Router.add("/admin/audit", Views.admin.auditLogs, { requireAdmin: true });
+Router.add("/admin/mail-log", Views.admin.mailLog, { requireAdmin: true });
 
 Router.add("/forbidden", async () => Views.forbidden());
