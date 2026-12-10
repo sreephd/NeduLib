@@ -25,6 +25,8 @@ const reportsRoutes = require('./src/routes/reports.routes');
 const miscRoutes = require('./src/routes/misc.routes');
 const internalRoutes = require('./src/routes/internal.routes');
 const lookupRoutes = require('./src/routes/lookup.routes');
+const reservationsRoutes = require('./src/routes/reservations.routes');
+const { expireStaleHolds } = require('./src/services/reservationsService');
 
 function createApp() {
   const app = express();
@@ -49,6 +51,7 @@ function createApp() {
   app.use('/api/items', itemsRoutes);
   app.use('/api/copies', copiesRoutes);
   app.use('/api/loans', loansRoutes);
+  app.use('/api/reservations', reservationsRoutes);
   app.use('/api/fines', finesRouter);
   app.use('/api/payments', paymentsRouter);
   app.use('/api/reports', reportsRoutes);
@@ -87,6 +90,14 @@ async function main() {
   // alive on its own (tests/CLI scripts that import server.js without calling main() are unaffected).
   if (config.env !== 'test') {
     setInterval(() => { retryFailedMail().catch((err) => console.error('[mailer] retry pass failed:', err.message)); }, 10 * 60 * 1000).unref();
+  }
+
+  // Reservations/waiting-list: a copy held for a member who never collects it needs to cascade to the
+  // next person in line on its own — see reservationsService.expireStaleHolds for the full reasoning.
+  // Every 15 minutes is frequent enough that a lapsed hold never sits idle for long, without adding
+  // meaningful load.
+  if (config.env !== 'test') {
+    setInterval(() => { expireStaleHolds().catch((err) => console.error('[reservations] expiry sweep failed:', err.message)); }, 15 * 60 * 1000).unref();
   }
 }
 
