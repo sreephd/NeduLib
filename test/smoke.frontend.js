@@ -16,6 +16,7 @@ const USER_ID = '64b000000000000000000004';
 const LOAN_ID = '64b000000000000000000005';
 const FINE_ID = '64b000000000000000000006';
 const PAYMENT_ID = '64b000000000000000000007';
+const RESERVATION_ID = '64b000000000000000000009';
 
 const HOME = { _id: HOME_ID, shortCode: 'KPM', name: 'Koppam Nedumpally', address: 'Koppam, Palakkad', contact: '', description: 'Test home', isActive: true };
 const CATEGORY = { _id: CAT_ID, name: 'Fiction', isActive: true };
@@ -35,6 +36,7 @@ const LOAN2_ID = '64b000000000000000000008';
 const LOAN2 = { _id: LOAN2_ID, copyId: 'KPM00002', itemId: { _id: ITEM_ID, title: ITEM.title, itemType: 'book' }, userId: { _id: USER_ID, fullName: 'Test Member', libraryUserNumber: 'NEDU_0001', mobile: '+919876543210' }, status: 'returned', feedbackGiven: false, issuedDate: '2026-10-01', dueDate: '2026-10-31', returnedDate: '2026-10-29', renewalCount: 0 };
 const FINE = { _id: FINE_ID, userId: { _id: USER_ID, fullName: 'Test Member', libraryUserNumber: 'NEDU_0001' }, daysOverdue: 3, ratePerDay: 5, amount: 15, status: 'unpaid', createdAt: new Date().toISOString() };
 const PAYMENT = { _id: PAYMENT_ID, userId: { _id: USER_ID, fullName: 'Test Member' }, amount: 15, method: 'upi', status: 'awaiting_confirmation', reference: 'UTR123' };
+const RESERVATION = { _id: RESERVATION_ID, itemId: { _id: ITEM_ID, title: ITEM.title, itemType: 'book' }, userId: { _id: USER_ID, fullName: 'Test Member', libraryUserNumber: 'NEDU_0001', mobile: '+919876543210' }, status: 'waiting', position: 1, createdAt: new Date().toISOString() };
 
 /** Minimal fixture router: matches method+path(prefix) and returns JSON. */
 function fixtureFor(method, url) {
@@ -51,7 +53,12 @@ function fixtureFor(method, url) {
     const e = new Error('unauth'); e.status = 401; throw e;
   }
   if (p === '/api/items' && method === 'GET') return { items: [ITEM], total: 1 };
-  if (match('/api/items') && method === 'GET') return { item: ITEM, copies: [{ ...COPY, homeId: HOME }] };
+  if (match('/api/items') && method === 'GET') {
+    // __itemFullyIssued (set only by the reservation click-through check below) simulates every copy
+    // being checked out, so the item-detail page's "Reserve this title" button actually renders.
+    const copy = global.__itemFullyIssued ? { ...COPY, status: 'issued' } : COPY;
+    return { item: ITEM, copies: [{ ...copy, homeId: HOME }], waitingCount: 0, myReservation: null };
+  }
   if (p.startsWith('/api/copies/') && method === 'GET') return { copy: COPY, item: ITEM, home: HOME };
   if (p === '/api/copies' && method === 'GET') return { copies: [{ ...COPY, itemId: ITEM, homeId: HOME }] };
   if (p === '/api/loans/mine') return { loans: [LOAN, LOAN2] };
@@ -70,6 +77,10 @@ function fixtureFor(method, url) {
   };
   if (p === '/api/audit') return { logs: [{ createdAt: new Date().toISOString(), actorName: 'Admin', action: 'user.approved', entityType: 'user', entityId: USER_ID }], total: 1 };
   if (p === '/api/mail-log') return { failed: [], summary: { failedOutstanding: 0, failedRecent: 0, sentRecent: 3 } };
+  if (p === '/api/reservations/mine') return { reservations: [RESERVATION] };
+  if (p === '/api/reservations' && method === 'GET') return { reservations: [RESERVATION] };
+  if (p === '/api/reservations' && method === 'POST') return { reservation: RESERVATION, position: 1 };
+  if (p.startsWith('/api/reservations/') && method === 'DELETE') return { reservation: RESERVATION, promotion: { promoted: false } };
   if (p === '/api/auth/setup-status') return { available: true };
   if (p === '/api/auth/bootstrap-admin' && method === 'POST') return { ok: true, libraryUserNumber: 'NEDU_0001', message: 'Administrator account created — you can now sign in.' };
   if (p.startsWith('/api/reports/')) return { title: 'Test Report', columns: [{ key: 'a', label: 'A' }], rows: [{ a: 1 }], range: { from: '2026-11-01', to: '2026-11-30' } };
@@ -145,22 +156,23 @@ async function run() {
   const publicPages = ['/', '/about', '/how-it-works', '/homes', '/collection', `/item/${ITEM_ID}`, '/support', '/login', '/register', '/forgot-password', '/setup'];
   for (const hash of publicPages) await checkPage('public', hash, { asAdmin: null });
 
-  const memberPages = ['/dashboard', '/scan', '/my-books', '/fines', '/profile', '/feedback'];
+  const memberPages = ['/dashboard', '/scan', '/my-books', '/my-reservations', '/fines', '/profile', '/feedback'];
   for (const hash of memberPages) await checkPage('member', hash, { asAdmin: false });
 
   const adminPages = [
     '/admin', '/admin/inventory/add', '/admin/inventory/items', '/admin/inventory/copies', '/admin/inventory/scan',
     '/admin/inventory/categories', '/admin/inventory/homes', '/admin/return', '/admin/loans/all', '/admin/loans/active',
-    '/admin/loans/overdue', '/admin/users/all', '/admin/users/pending', '/admin/fines', '/admin/payments',
+    '/admin/loans/overdue', '/admin/reservations/all', '/admin/users/all', '/admin/users/pending', '/admin/fines', '/admin/payments',
     '/admin/payments/history', '/admin/reports/issues', '/admin/reports/home_inventory', '/admin/policies', '/admin/audit', '/admin/mail-log',
   ];
   for (const hash of adminPages) await checkPage('admin', hash, { asAdmin: true });
 
   // A sub-admin sees the same scoped pages (never the main-admin-only ones — those are covered by a
-  // router/sidebar guard, not re-tested here) with no console errors.
+  // router/sidebar guard, not re-tested here) with no console errors. Reservations IS shown to a
+  // sub-admin (it's intentionally not home-scoped — see reservationsService.listAll).
   const subadminPages = [
     '/admin', '/admin/inventory/add', '/admin/inventory/items', '/admin/inventory/copies', '/admin/inventory/scan',
-    '/admin/return', '/admin/loans/all', '/admin/users/all', '/admin/users/pending', '/admin/fines', '/admin/payments',
+    '/admin/return', '/admin/loans/all', '/admin/reservations/all', '/admin/users/all', '/admin/users/pending', '/admin/fines', '/admin/payments',
     '/admin/reports/issues',
   ];
   for (const hash of subadminPages) await checkPage('subadmin', hash, { asAdmin: 'subadmin' });
@@ -255,7 +267,40 @@ async function run() {
   }
   await checkUsersBulkEditEmail();
 
-  const totalChecks = publicPages.length + memberPages.length + adminPages.length + subadminPages.length + formChecks.length + 1;
+  /* ---------------------------------------------------------------------------------------------
+     RESERVE-A-TITLE CLICK-THROUGH. Same "click it for real" reasoning: checkPage above only proves
+     the item-detail page renders without throwing, not that clicking "Reserve this title" (a plain
+     <button onclick=...>, not a <form> submit, so it isn't covered by checkFormSubmits) actually
+     reaches the real POST /api/reservations endpoint. */
+  async function checkReserveClickThrough() {
+    global.__asAdmin = false;
+    global.__itemFullyIssued = true; // makes the item-detail fixture report zero available copies
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    let apiCalled = false;
+    page.on('request', (req) => { if (req.url().includes('/api/reservations') && req.method() === 'POST') apiCalled = true; });
+    await page.route('**/fonts.googleapis.com/**', (route) => route.fulfill({ status: 200, contentType: 'text/css', body: '' }));
+    await page.route('**/api/**', async (route) => {
+      const req = route.request();
+      try { const body = fixtureFor(req.method(), req.url()); await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) }); }
+      catch (e) { await route.fulfill({ status: e.status || 500, contentType: 'application/json', body: JSON.stringify({ error: { code: 'ERR', message: e.message } }) }); }
+    });
+    await page.goto(`${base}/#/item/${ITEM_ID}`, { waitUntil: 'networkidle' });
+    await page.waitForTimeout(300);
+    await page.click('button:has-text("Reserve this title")').catch(() => {});
+    await page.waitForTimeout(300);
+    if (!apiCalled) {
+      failures++;
+      console.log('FAIL [member] "Reserve this title" — POST /api/reservations was never called');
+    } else {
+      console.log('ok   [member] "Reserve this title" reaches POST /api/reservations');
+    }
+    await context.close();
+    global.__itemFullyIssued = false;
+  }
+  await checkReserveClickThrough();
+
+  const totalChecks = publicPages.length + memberPages.length + adminPages.length + subadminPages.length + formChecks.length + 2;
   await browser.close();
   server.close();
   console.log(`\n${failures ? 'FAILED' : 'ALL PASSED'}: ${totalChecks - failures}/${totalChecks} checks clean`);
