@@ -200,6 +200,26 @@ const Notify = {
     return sendMail({ to: user.email, subject: `NeduLib — payment received (₹${amount})`, title: 'Payment confirmed',
       bodyHtml: `<p>We've recorded your payment of <strong>₹${amount}</strong>. Receipt number: <strong>${esc(receiptNo)}</strong>.</p>` });
   },
+  /** Reservation placed — confirms their place in line. See Reservation.js for the full lifecycle. */
+  async reservationPlaced(user, { title, position }) {
+    return sendMail({ to: user.email, subject: `NeduLib — reserved "${title}"`, title: 'Reservation confirmed',
+      bodyHtml: `<p>You're <strong>#${position}</strong> in line for <strong>${esc(title)}</strong>. We'll email you the moment a copy is held just for you.</p>
+        <p>You can check your place in line, or cancel, from My Reservations in your dashboard.</p>` });
+  },
+  /** A copy just became available and is being held just for this member until `expiresAt`. */
+  async reservationReady(user, { title, code, expiresAt }) {
+    const deadline = fmtStamp(expiresAt);
+    return sendMail({ to: user.email, subject: `NeduLib — "${title}" is ready for you`, title: 'Your reservation is ready',
+      bodyHtml: `<p>A copy of <strong>${esc(title)}</strong> (${esc(code)}) is now being held just for you.</p>
+        <p>Please scan it under Scan &amp; Borrow${deadline ? ` by <strong>${deadline}</strong>` : ' soon'} — after that, the hold moves to the next member in line.</p>` });
+  },
+  /** The hold lapsed before they collected it — the copy has moved on to the next person in line
+   *  (or back to general availability if nobody else was waiting). */
+  async reservationExpired(user, { title }) {
+    return sendMail({ to: user.email, subject: `NeduLib — your hold on "${title}" has expired`, title: 'Reservation hold expired',
+      bodyHtml: `<p>The hold on your reserved copy of <strong>${esc(title)}</strong> expired before it was collected, so it has moved on to the next member waiting (or become available to everyone, if no one else was in line).</p>
+        <p>You're welcome to place a new reservation any time from the title's page.</p>` });
+  },
 };
 
 function esc(s) { return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
