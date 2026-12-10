@@ -20,12 +20,11 @@ const userSchema = new Schema({
   // active   -> approved, normal use
   // suspended-> admin-disabled, cannot log in or borrow
   // rejected -> admin declined the registration
-  // deleted  -> soft-deleted by an admin (see users.routes.js DELETE /:id); cannot log in; loan/
-  //             fine/payment history is left untouched and still reports correctly, member is just
-  //             hidden from the Pending/Active/Suspended lists and from new circulation
-  status: { type: String, enum: ['pending', 'active', 'suspended', 'rejected', 'deleted'], default: 'pending' },
-  deletedAt: { type: Date, default: null },
-  deletedBy: { type: Schema.Types.ObjectId, ref: 'User', default: null },
+  // There is deliberately no 'deleted' status: Delete (see users.routes.js DELETE /:id) permanently
+  // removes the document instead. An earlier version kept a soft-deleted row around (so it could be
+  // restored), but that meant the member still existed somewhere, which is exactly what this was
+  // asked not to do — so a delete now really means gone, with nothing left to find or restore.
+  status: { type: String, enum: ['pending', 'active', 'suspended', 'rejected'], default: 'pending' },
 
   // Assigned only at approval time, e.g. "NEDU_0001". Left entirely UNSET (not null) while
   // pending/rejected/suspended-without-approval — this is deliberate, not an oversight. A sparse
