@@ -153,28 +153,31 @@ router.get('/stats', requireAuth, requireStaff, async (req, res, next) => {
       monthly.push({ month: ym, issues: iCount, returns: rCount });
     }
 
-    // Mail health (main-admin only — email delivery is a whole-system concern, not per-home, same
-    // reasoning as Audit Logs/Policies being admin-only). Gmail SMTP has no delivery dashboard of its
-    // own, so this surfaces MailLog (see that model) directly: how many attempts are currently stuck
-    // in 'failed' (still being retried automatically every 10 minutes — see retryFailedMail in
-    // mailer.js — until MAX_MAIL_ATTEMPTS) and how many failed in the last 24h, so a real outage
-    // (Gmail rejecting/throttling the account) is visible on the dashboard instead of silent.
-    let mailHealth = null;
-    if (!scope) {
-      const since24h = new Date(Date.now() - 24 * 60 * 60 * 1000);
-      const [failedOutstanding, failedRecent, sentRecent] = await Promise.all([
-        MailLog.countDocuments({ status: 'failed' }),
-        MailLog.countDocuments({ status: 'failed', createdAt: { $gte: since24h } }),
-        MailLog.countDocuments({ status: 'sent', sentAt: { $gte: since24h } }),
-      ]);
-      mailHealth = { failedOutstanding, failedRecent, sentRecent };
-    }
-
     res.json({
       totalItems, totalCopies, available, issued, overdue, activeUsers, pendingUsers,
       outstandingFinesTotal: outstandingFines.total, outstandingFinesCount: outstandingFines.count,
-      itemsByHome, itemsByCategory, recentIssues, recentReturns, monthly, mailHealth,
+      itemsByHome, itemsByCategory, recentIssues, recentReturns, monthly,
     });
+  } catch (err) { next(err); }
+});
+
+/** Mail delivery diagnostics (main-admin only — email delivery is a whole-system concern, not
+ *  per-home, same reasoning as Audit Logs/Library Policies being admin-only). Gmail SMTP has no
+ *  delivery dashboard of its own, so this surfaces MailLog (see that model) directly, including the
+ *  real SMTP error text for each failed attempt (see mailer.js's `describeMailError`) — the admin can
+ *  read the actual reason a send failed here instead of needing Render's server console. Previously
+ *  this was a generic warning card on the main dashboard; moved to its own page since a count alone
+ *  wasn't actionable, and the dashboard isn't the place for a growing wall of SMTP error text. */
+router.get('/mail-log', requireAuth, requireAdmin, async (_req, res, next) => {
+  try {
+    const since24h = new Date(Date.now() - 24 * 60 * 60 * 1000);
+    const [failed, failedOutstanding, failedRecent, sentRecent] = await Promise.all([
+      MailLog.find({ status: 'failed' }).sort({ updatedAt: -1 }).limit(100).lean(),
+      MailLog.countDocuments({ status: 'failed' }),
+      MailLog.countDocuments({ status: 'failed', createdAt: { $gte: since24h } }),
+      MailLog.countDocuments({ status: 'sent', sentAt: { $gte: since24h } }),
+    ]);
+    res.json({ failed, summary: { failedOutstanding, failedRecent, sentRecent } });
   } catch (err) { next(err); }
 });
 
