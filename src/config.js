@@ -27,7 +27,14 @@ const config = {
     user: process.env.SMTP_USER || '',
     pass: process.env.SMTP_PASS || '',
   },
-  mailFrom: process.env.MAIL_FROM || 'NeduLib <no-reply@nedulib.local>',
+  // IMPORTANT: Gmail's SMTP relay (smtp.gmail.com) checks the "From" header against the authenticated
+  // account and, for a From address on a domain it has no record of at all (like the placeholder
+  // below), will reliably refuse or bounce the send — this is a *systematic* failure (every single
+  // email), not an occasional one, which is exactly the pattern of "message(s) haven't gone out" that
+  // never clears on its own. If MAIL_FROM isn't explicitly set, default to the authenticated SMTP_USER
+  // address itself (always accepted) rather than a fake domain, so a forgotten MAIL_FROM env var can
+  // no longer silently break every outgoing email.
+  mailFrom: process.env.MAIL_FROM || (process.env.SMTP_USER ? `NeduLib <${process.env.SMTP_USER}>` : 'NeduLib <no-reply@nedulib.local>'),
   adminNotifyEmails: (process.env.ADMIN_NOTIFY_EMAILS || 'sreenedumpally@gmail.com')
     .split(',').map((s) => s.trim()).filter(Boolean),
   publicAppUrl: process.env.PUBLIC_APP_URL || 'http://localhost:10000',
