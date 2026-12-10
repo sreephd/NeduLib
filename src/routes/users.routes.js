@@ -16,18 +16,7 @@ const { logAudit } = require('../lib/audit');
 router.get('/', requireAuth, requireStaff, async (req, res, next) => {
   try {
     const q = {};
-    if (req.query.status) {
-      // Deleted members are hidden from every ordinary listing (All/Pending/Active/Suspended) — a
-      // deleted entry should not reappear in "All Users" once removed. They're only visible through
-      // the dedicated "Deleted Users" view, which is main-admin-only (restoring/deleting is already
-      // admin-only; this keeps viewing who's been deleted the same way).
-      if (req.query.status === 'deleted' && req.user.role !== 'admin') {
-        throw Errors.forbidden('Only the main administrator can view deleted members.');
-      }
-      q.status = req.query.status;
-    } else {
-      q.status = { $ne: 'deleted' };
-    }
+    if (req.query.status) q.status = req.query.status;
     if (req.query.search) {
       const re = new RegExp(req.query.search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
       q.$or = [{ fullName: re }, { mobile: re }, { email: re }, { libraryUserNumber: re }];
@@ -135,29 +124,32 @@ router.patch('/:id/role', requireAuth, requireAdmin, async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
-/** Soft-delete only (see User.js's `status:'deleted'` comment) — loan/fine/payment history is left
- *  completely untouched so every report/history view keeps working; the member is just hidden from
- *  the normal Pending/Active/Suspended lists and can no longer log in. Admin-only, like role changes,
- *  and reversible via /:id/restore below. Blocked while the member still has an active loan, so a
- *  physical item can never become un-returnable because its borrower's account was deleted. */
+/** Permanent deletion — the member's account record is genuinely removed from the database, not
+ *  flagged/hidden. (An earlier version kept a `status:'deleted'` row around for a "Deleted Users"
+ *  screen with a Restore option; that was explicitly asked to be removed in favor of a real delete
+ *  with nothing left stored separately.) Loan/fine/payment history rows are NOT touched or deleted —
+ *  they keep their own userId exactly as before, so every report/history view keeps working; they'll
+ *  just show "—" where the member's name used to populate from, since the account no longer exists.
+ *  Admin-only, like role changes. Blocked while the member still has an active loan, so a physical
+ *  item can never become un-returnable because its borrower's account was deleted, and blocked for
+ *  the last remaining administrator account, so the family can never lock itself out. An audit-log
+ *  entry is still recorded for this action (actor, timestamp, and a snapshot of who was deleted) —
+ *  that's the system's general admin-accountability trail (System → Audit Logs, admin-only, same as
+ *  every other administrative action), not a hidden copy of the member's account. */
 router.delete('/:id', requireAuth, requireAdmin, async (req, res, next) => {
   try {
     const u = await User.findById(req.params.id);
     if (!u) throw Errors.notFound('That member was not found.');
-    if (u.status === 'deleted') return res.json({ user: stripSecrets(u.toObject()) }); // idempotent
     if (u.role === 'admin') {
       const activeAdmins = await User.countDocuments({ role: 'admin', status: 'active' });
       if (activeAdmins <= 1) throw Errors.conflict('Cannot delete the last administrator.', 'LAST_ADMIN');
     }
     const activeLoans = await Loan.countDocuments({ userId: u._id, status: 'active' });
     if (activeLoans > 0) throw Errors.conflict(`This member has ${activeLoans} active loan(s). Please process their return(s) first.`, 'HAS_ACTIVE_LOANS');
-    const oldValue = { status: u.status };
-    u.status = 'deleted';
-    u.deletedAt = new Date();
-    u.deletedBy = req.user._id;
-    await u.save();
-    await logAudit({ actor: req.user, action: 'user.deleted', entityType: 'user', entityId: u._id, oldValue, newValue: { status: 'deleted' } });
-    res.json({ user: stripSecrets(u.toObject()) });
+    const snapshot = { fullName: u.fullName, mobile: u.mobile, email: u.email, libraryUserNumber: u.libraryUserNumber || null };
+    await User.deleteOne({ _id: u._id });
+    await logAudit({ actor: req.user, action: 'user.deleted', entityType: 'user', entityId: u._id, oldValue: snapshot, newValue: null });
+    res.json({ ok: true });
   } catch (err) { next(err); }
 });
 
@@ -192,21 +184,6 @@ router.patch('/:id/admin-edit', requireAuth, requireAdmin, async (req, res, next
     }
     await u.save();
     await logAudit({ actor: req.user, action: 'user.admin_edited', entityType: 'user', entityId: u._id, oldValue, newValue });
-    res.json({ user: stripSecrets(u.toObject()) });
-  } catch (err) { next(err); }
-});
-
-router.post('/:id/restore', requireAuth, requireAdmin, async (req, res, next) => {
-  try {
-    const u = await User.findById(req.params.id);
-    if (!u) throw Errors.notFound('That member was not found.');
-    if (u.status !== 'deleted') throw Errors.conflict('This member has not been deleted.', 'NOT_DELETED');
-    const oldValue = { status: u.status };
-    u.status = u.libraryUserNumber ? 'active' : 'pending';
-    u.deletedAt = null;
-    u.deletedBy = null;
-    await u.save();
-    await logAudit({ actor: req.user, action: 'user.restored', entityType: 'user', entityId: u._id, oldValue, newValue: { status: u.status } });
     res.json({ user: stripSecrets(u.toObject()) });
   } catch (err) { next(err); }
 });
