@@ -7,7 +7,7 @@ const cookieParser = require('cookie-parser');
 const path = require('path');
 
 const config = require('./src/config');
-const { connectDb, fixLibraryUserNumberNulls } = require('./src/db');
+const { connectDb, fixLibraryUserNumberNulls, hardDeleteSoftDeletedUsers } = require('./src/db');
 const { retryFailedMail } = require('./src/lib/mailer');
 const { attachUser } = require('./src/middleware/auth');
 const { apiLimiter } = require('./src/middleware/rateLimit');
@@ -76,6 +76,8 @@ async function main() {
   // One-time data fix for a registration bug — see src/db.js for the full explanation. Safe to run
   // on every boot; it only does work the first time after this fix is deployed.
   await fixLibraryUserNumberNulls().catch((err) => console.error('[migrate] libraryUserNumber fix failed:', err.message));
+  // One-time cleanup for the switch from soft-delete to permanent delete — see src/db.js for why.
+  await hardDeleteSoftDeletedUsers().catch((err) => console.error('[migrate] hardDeleteSoftDeletedUsers failed:', err.message));
   const app = createApp();
   app.listen(config.port, () => console.log(`[nedulib] listening on port ${config.port} (${config.env})`));
 
