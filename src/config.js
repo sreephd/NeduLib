@@ -58,6 +58,8 @@ const config = {
     renewalDays: 5,
     reminderDaysBefore: 3,
     libraryName: 'NeduLib — Nedumpally Family Library',
+    maxActiveReservations: 3,
+    reservationHoldHours: 48,
   },
   codeMaxLen: 8,
 };
