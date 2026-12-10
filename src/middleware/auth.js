@@ -32,7 +32,6 @@ function requireAuth(req, _res, next) {
   if (req.user.status === 'suspended') return next(Errors.forbidden('Your account has been suspended. Contact an administrator.'));
   if (req.user.status === 'pending') return next(Errors.forbidden('Your account is still awaiting administrator approval.'));
   if (req.user.status === 'rejected') return next(Errors.forbidden('Your registration was not approved.'));
-  if (req.user.status === 'deleted') return next(Errors.forbidden('This account no longer exists. Contact an administrator.'));
   next();
 }
 
