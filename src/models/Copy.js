@@ -8,7 +8,11 @@ const copySchema = new Schema({
   itemId: { type: Schema.Types.ObjectId, ref: 'Item', required: true },
   homeId: { type: Schema.Types.ObjectId, ref: 'Home', required: true },
 
-  status: { type: String, enum: ['available', 'issued', 'lost', 'damaged', 'maintenance', 'archived'], default: 'available' },
+  // 'reserved': this specific copy was just returned and is being held for the next member in a
+  // reservation queue (see Reservation.js / reservationsService.js) — not available for walk-in
+  // checkout by anyone else, but not "issued" either. Cascades back to 'available' (or to the next
+  // reservee) once the hold is fulfilled, cancelled, or expires.
+  status: { type: String, enum: ['available', 'issued', 'reserved', 'lost', 'damaged', 'maintenance', 'archived'], default: 'available' },
   condition: { type: String, trim: true, default: 'Good' },
   acquisitionDate: { type: String, default: null }, // YYYY-MM-DD
   priceValue: { type: Number, default: null },
