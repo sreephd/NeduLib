@@ -2134,10 +2134,10 @@ Views.admin.auditLogs = async () => {
 
 /* ---- System: Mail Log (read-only diagnostics for failed outgoing email) ----
    Replaces the old dashboard "Email delivery trouble" warning card: a bare count wasn't actionable,
-   and the dashboard isn't the right place for a growing list of SMTP error text. Shows each failed
+   and the dashboard isn't the right place for a growing list of error text. Shows each failed
    attempt's real error message (see mailer.js's describeMailError) so the admin can actually tell
-   whether it's a wrong password, Gmail rejecting the From address, a timeout, or something else —
-   instead of only knowing "mail isn't going out" without a reason. */
+   whether it's a bad/revoked Brevo API key, an unverified sender address, a timeout, or something
+   else — instead of only knowing "mail isn't going out" without a reason. */
 Views.admin.mailLog = async () => {
   const { failed, summary } = await Api.get("/api/mail-log");
   const content = `
@@ -2146,7 +2146,7 @@ Views.admin.mailLog = async () => {
       <div class="stat-card"><div class="num">${summary.failedRecent}</div><div class="label">Failed in last 24h</div></div>
       <div class="stat-card"><div class="num">${summary.sentRecent}</div><div class="label">Sent in last 24h</div></div>
     </div>
-    <p class="small muted" style="margin-top:16px">Failed sends are retried automatically every 10 minutes. If the same error keeps recurring below, that's the actual reason to fix (e.g. a wrong SMTP password, or Gmail rejecting the From address) — the per-member "Resend email" button won't help until the underlying cause is fixed.</p>
+    <p class="small muted" style="margin-top:16px">Failed sends are retried automatically every 10 minutes. If the same error keeps recurring below, that's the actual reason to fix (e.g. a wrong or revoked Brevo API key, or an unverified sender address) — the per-member "Resend email" button won't help until the underlying cause is fixed.</p>
     <div class="table-wrap" style="margin-top:12px"><table><thead><tr><th>When</th><th>To</th><th>Subject</th><th>Attempts</th><th>Last error</th></tr></thead><tbody>
       ${failed.map((m) => `<tr><td class="small">${fmtDateTime(m.updatedAt)}</td><td class="mono small">${esc(m.to)}</td><td class="small">${esc(m.subject)}</td><td>${m.attempts}</td><td class="small" style="max-width:420px">${esc(m.lastError || "—")}</td></tr>`).join("")}
     </tbody></table></div>${failed.length ? "" : '<div class="empty-state">No failed emails right now.</div>'}`;
