@@ -20,21 +20,21 @@ const config = {
     accessTtl: '30m',
     refreshTtl: '30d',
   },
-  smtp: {
-    host: process.env.SMTP_HOST || 'smtp.gmail.com',
-    port: Number(process.env.SMTP_PORT) || 465,
-    secure: (process.env.SMTP_SECURE ?? 'true') === 'true',
-    user: process.env.SMTP_USER || '',
-    pass: process.env.SMTP_PASS || '',
+  // Outbound email now goes through Brevo's HTTP transactional-email API, not SMTP. Render's free
+  // web-service tier blocks all outbound SMTP traffic on ports 25/465/587 (confirmed against
+  // Render's own changelog — this policy has been in effect since September 2025), which is why
+  // every Gmail-SMTP mail reliability fix made earlier (connection pooling, timeouts, the From-
+  // address fix) never actually worked: the connection itself never left the box, every attempt
+  // failed with a plain connection timeout, and the admin-visible Mail Log (System → Mail Log)
+  // confirmed exactly that pattern. Brevo's API is plain HTTPS (port 443), which the free tier does
+  // not block, so no Render plan upgrade is required. See SETUP.md for how to get an API key and
+  // verify a sender address (Brevo supports verifying a single email address like a Gmail account —
+  // no custom domain needed, which matters since NeduLib runs on a nedulib.onrender.com address).
+  brevo: {
+    apiKey: process.env.BREVO_API_KEY || '',
+    senderEmail: process.env.BREVO_SENDER_EMAIL || '',
+    senderName: process.env.BREVO_SENDER_NAME || 'NeduLib',
   },
-  // IMPORTANT: Gmail's SMTP relay (smtp.gmail.com) checks the "From" header against the authenticated
-  // account and, for a From address on a domain it has no record of at all (like the placeholder
-  // below), will reliably refuse or bounce the send — this is a *systematic* failure (every single
-  // email), not an occasional one, which is exactly the pattern of "message(s) haven't gone out" that
-  // never clears on its own. If MAIL_FROM isn't explicitly set, default to the authenticated SMTP_USER
-  // address itself (always accepted) rather than a fake domain, so a forgotten MAIL_FROM env var can
-  // no longer silently break every outgoing email.
-  mailFrom: process.env.MAIL_FROM || (process.env.SMTP_USER ? `NeduLib <${process.env.SMTP_USER}>` : 'NeduLib <no-reply@nedulib.local>'),
   adminNotifyEmails: (process.env.ADMIN_NOTIFY_EMAILS || 'sreenedumpally@gmail.com')
     .split(',').map((s) => s.trim()).filter(Boolean),
   publicAppUrl: process.env.PUBLIC_APP_URL || 'http://localhost:10000',
