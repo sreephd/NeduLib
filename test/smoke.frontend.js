@@ -37,6 +37,10 @@ const LOAN2 = { _id: LOAN2_ID, copyId: 'KPM00002', itemId: { _id: ITEM_ID, title
 const FINE = { _id: FINE_ID, userId: { _id: USER_ID, fullName: 'Test Member', libraryUserNumber: 'NEDU_0001' }, daysOverdue: 3, ratePerDay: 5, amount: 15, status: 'unpaid', createdAt: new Date().toISOString() };
 const PAYMENT = { _id: PAYMENT_ID, userId: { _id: USER_ID, fullName: 'Test Member' }, amount: 15, method: 'upi', status: 'awaiting_confirmation', reference: 'UTR123' };
 const RESERVATION = { _id: RESERVATION_ID, itemId: { _id: ITEM_ID, title: ITEM.title, itemType: 'book' }, userId: { _id: USER_ID, fullName: 'Test Member', libraryUserNumber: 'NEDU_0001', mobile: '+919876543210' }, status: 'waiting', position: 1, createdAt: new Date().toISOString() };
+// Reading history & recommendations: a single recommended title with a `reason` field, exactly the
+// shape recommendationsService.getRecommendationsForUser() returns, so the Dashboard/My Books pages'
+// "Recommended for you" section actually has something to render during the page-load checks below.
+const RECO_ITEM = { _id: '64b00000000000000000000a', itemType: 'book', title: 'The Pragmatic Programmer', author: 'Hunt & Thomas', isActive: true, copyCount: 1, availableCount: 1, reason: 'author' };
 
 /** Minimal fixture router: matches method+path(prefix) and returns JSON. */
 function fixtureFor(method, url) {
@@ -81,6 +85,7 @@ function fixtureFor(method, url) {
   if (p === '/api/reservations' && method === 'GET') return { reservations: [RESERVATION] };
   if (p === '/api/reservations' && method === 'POST') return { reservation: RESERVATION, position: 1 };
   if (p.startsWith('/api/reservations/') && method === 'DELETE') return { reservation: RESERVATION, promotion: { promoted: false } };
+  if (p === '/api/recommendations/mine') return { recommendations: [RECO_ITEM] };
   if (p === '/api/auth/setup-status') return { available: true };
   if (p === '/api/auth/bootstrap-admin' && method === 'POST') return { ok: true, libraryUserNumber: 'NEDU_0001', message: 'Administrator account created — you can now sign in.' };
   if (p.startsWith('/api/reports/')) return { title: 'Test Report', columns: [{ key: 'a', label: 'A' }], rows: [{ a: 1 }], range: { from: '2026-11-01', to: '2026-11-30' } };
