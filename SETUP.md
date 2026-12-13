@@ -10,7 +10,7 @@ Firebase; this version is a real Node.js + Express backend with MongoDB as the d
   created with `status: "pending"`; they cannot sign in until an administrator approves them from
   **Users → Pending Verification**, at which point they're assigned a library number like `NEDU_0001`
   and emailed that they can now log in. This sidesteps the Firebase phone-auth billing issues
-  entirely — there is no SMS sending in this version at all, only email (via Nodemailer).
+  entirely — there is no SMS sending in this version at all, only email (via Brevo's email API).
 
 Total setup time: **20–30 minutes**, done once.
 
@@ -33,14 +33,25 @@ Total setup time: **20–30 minutes**, done once.
    ```
    This full string is your `MONGODB_URI`.
 
-## 2. Create a Gmail App Password (for Nodemailer)
+## 2. Create a free Brevo account (for sending email)
 
 NeduLib sends email (new-registration alerts to admins, approval/rejection notices, due-date
-reminders, payment receipts, etc.) using your own Gmail account via SMTP — no separate email service
-needed.
+reminders, payment receipts, etc.) through [Brevo](https://www.brevo.com)'s transactional email API.
 
-1. Go to [myaccount.google.com/apppasswords](https://myaccount.google.com/apppasswords) while signed in as `sreenedumpally@gmail.com` (2-Step Verification must already be turned on for this page to be available — turn it on first if needed, under Security).
-2. Create an app password named "NeduLib" → Google shows a 16-character code. Copy it — this is your `SMTP_PASS`. (It's not your normal Gmail password, and Google won't show it again.)
+This used to be your own Gmail account over SMTP — that no longer works on Render's free web-service
+tier, because Render blocks **all** outbound SMTP traffic (ports 25, 465, and 587) on that tier to
+prevent abuse. Brevo's API sends over plain HTTPS (port 443) instead, which isn't blocked, so this
+needs no Render plan upgrade. Brevo's free plan sends up to 300 emails/day forever, with no credit
+card required — comfortably more than a family library needs.
+
+1. Go to [brevo.com](https://www.brevo.com), sign up for a free account (no credit card needed).
+2. **Senders, Domains & Dedicated IPs → Senders → Add a Sender.** Enter the email address you want
+   NeduLib's mail to come from — your own Gmail address (e.g. `sreenedumpally@gmail.com`) is fine,
+   since Brevo supports verifying a single sender address without owning a custom domain. Brevo
+   emails that address a confirmation link; click it to verify.
+3. **Settings (your profile icon, top right) → SMTP & API → API Keys → Generate a new API key.**
+   Name it "NeduLib" and copy the key immediately (Brevo won't show it again) — this is your
+   `BREVO_API_KEY`.
 
 ## 3. Deploy the backend to Render
 
@@ -59,12 +70,9 @@ needed.
    | `MONGODB_URI` | the connection string from step 1 |
    | `JWT_ACCESS_SECRET` | a long random string — generate with `node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"` |
    | `JWT_REFRESH_SECRET` | a different long random string, same way |
-   | `SMTP_HOST` | `smtp.gmail.com` |
-   | `SMTP_PORT` | `465` |
-   | `SMTP_SECURE` | `true` |
-   | `SMTP_USER` | `sreenedumpally@gmail.com` |
-   | `SMTP_PASS` | the 16-character App Password from step 2 |
-   | `MAIL_FROM` | `NeduLib <sreenedumpally@gmail.com>` |
+   | `BREVO_API_KEY` | the API key from step 2 |
+   | `BREVO_SENDER_EMAIL` | the sender address you verified in step 2, e.g. `sreenedumpally@gmail.com` |
+   | `BREVO_SENDER_NAME` | `NeduLib` (optional — this is what the name defaults to if left unset) |
    | `ADMIN_NOTIFY_EMAILS` | `sreenedumpally@gmail.com` (comma-separate more admins later) |
    | `PUBLIC_APP_URL` | your Render URL once known, e.g. `https://nedulib.onrender.com` (you can fill this in after the first deploy, then redeploy) |
    | `NODE_ENV` | `production` |
