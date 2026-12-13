@@ -1131,9 +1131,13 @@ const MEMBER_NAV = [
 function memberSidebar() { return `<div class="sidebar-group">${MEMBER_NAV.map(([h, l]) => UI.sidebarLink(h, l)).join("")}</div>`; }
 
 Views.dashboard = async () => {
-  const [loansRes, finesRes] = await Promise.all([Api.get("/api/loans/mine"), Api.get("/api/fines/mine")]);
+  const [loansRes, finesRes, recoRes] = await Promise.all([
+    Api.get("/api/loans/mine"), Api.get("/api/fines/mine"),
+    Api.get("/api/recommendations/mine").catch(() => ({ recommendations: [] })),
+  ]);
   const active = loansRes.loans.filter((l) => l.status === "active");
   const unpaidFines = finesRes.fines.filter((f) => f.status === "unpaid");
+  const recos = recoRes.recommendations || [];
   const content = `
     <div class="stat-row" style="margin-bottom:24px">
       <div class="stat-card"><div class="num">${active.length}/${State.policy?.maxActiveLoans || 3}</div><div class="label">Active loans</div></div>
@@ -1144,9 +1148,29 @@ Views.dashboard = async () => {
     <div class="toolbar"><a class="btn btn-primary" href="#/scan">Scan & Borrow</a><a class="btn btn-outline" href="#/collection">Browse Collection</a></div>
     <h3>Currently borrowed</h3>
     ${active.length ? loanTableHtml(active, false) : `<div class="empty-state">You have no items checked out right now.</div>`}
-    ${unpaidFines.length ? `<h3 style="margin-top:24px">Outstanding fines</h3><div class="card-flat">${unpaidFines.map((f)=>`<p>₹${f.amount} — ${f.daysOverdue} day(s) overdue. <a href="#/fines">Pay now →</a></p>`).join("")}</div>` : ""}`;
+    ${unpaidFines.length ? `<h3 style="margin-top:24px">Outstanding fines</h3><div class="card-flat">${unpaidFines.map((f)=>`<p>₹${f.amount} — ${f.daysOverdue} day(s) overdue. <a href="#/fines">Pay now →</a></p>`).join("")}</div>` : ""}
+    ${recommendationsSectionHtml(recos)}`;
   return UI.dashboardShell(memberSidebar(), content, `Welcome, ${State.user.fullName.split(" ")[0]}`);
 };
+
+/** "Recommended for you" — see src/services/recommendationsService.js for the full scoring rule.
+ *  Each card shows a short, honest reason line (never an unexplained black-box suggestion) and reuses
+ *  the existing itemCardHtml() collection-card renderer so a recommendation looks and behaves exactly
+ *  like any other item card (clicking it opens the item detail page). Returns "" when there's nothing
+ *  to recommend, so callers can splice it straight into a template literal with no extra branching. */
+const RECO_REASON_LABEL = {
+  author: "Because you've borrowed this author before",
+  category: "Because you liked this category",
+  popular: "Popular in the library",
+  new: "Recently added",
+};
+function recommendationCardHtml(i) {
+  return `<div class="reco-card">${itemCardHtml(i)}<div class="small muted" style="margin-top:4px">${esc(RECO_REASON_LABEL[i.reason] || "You might like this")}</div></div>`;
+}
+function recommendationsSectionHtml(recos) {
+  if (!recos || !recos.length) return "";
+  return `<h3 style="margin-top:28px">Recommended for you</h3><div class="grid grid-4">${recos.map(recommendationCardHtml).join("")}</div>`;
+}
 
 function loanTableHtml(loans, showActions) {
   const today = new Date().toISOString().slice(0, 10);
@@ -1222,8 +1246,20 @@ Views.resolveCode = async ({ code }) => {
 };
 
 Views.myBooks = async () => {
-  const { loans } = await Api.get("/api/loans/mine");
-  const content = loans.length ? loanTableHtml(loans, true) : `<div class="empty-state">You haven't borrowed anything yet. <a href="#/scan">Scan an item to get started →</a></div>`;
+  const [{ loans }, recoRes] = await Promise.all([
+    Api.get("/api/loans/mine"), Api.get("/api/recommendations/mine").catch(() => ({ recommendations: [] })),
+  ]);
+  // Split into "currently borrowed" vs. "reading history" (returned/lost) rather than one flat table —
+  // this page already covered the full borrowing history, this just makes that explicit and readable.
+  const active = loans.filter((l) => l.status === "active");
+  const past = loans.filter((l) => l.status !== "active");
+  const recos = recoRes.recommendations || [];
+  const content = `
+    <h3>Currently borrowed</h3>
+    ${active.length ? loanTableHtml(active, true) : `<div class="empty-state">You have no items checked out right now. <a href="#/scan">Scan an item to get started →</a></div>`}
+    <h3 style="margin-top:28px">Reading history</h3>
+    ${past.length ? loanTableHtml(past, true) : `<div class="empty-state">Nothing returned yet — past reads show up here once something's returned.</div>`}
+    ${recommendationsSectionHtml(recos)}`;
   return UI.dashboardShell(memberSidebar(), content, "My Books");
 };
 
