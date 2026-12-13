@@ -7,7 +7,7 @@ const cookieParser = require('cookie-parser');
 const path = require('path');
 
 const config = require('./src/config');
-const { connectDb, fixLibraryUserNumberNulls, hardDeleteSoftDeletedUsers } = require('./src/db');
+const { connectDb, fixLibraryUserNumberNulls, hardDeleteSoftDeletedUsers, resetPreBrevoMailFailures } = require('./src/db');
 const { retryFailedMail } = require('./src/lib/mailer');
 const { attachUser } = require('./src/middleware/auth');
 const { apiLimiter } = require('./src/middleware/rateLimit');
@@ -83,6 +83,9 @@ async function main() {
   await fixLibraryUserNumberNulls().catch((err) => console.error('[migrate] libraryUserNumber fix failed:', err.message));
   // One-time cleanup for the switch from soft-delete to permanent delete — see src/db.js for why.
   await hardDeleteSoftDeletedUsers().catch((err) => console.error('[migrate] hardDeleteSoftDeletedUsers failed:', err.message));
+  // One-time retry reset for mail failures that happened before the Gmail SMTP → Brevo swap — see
+  // src/db.js for why those are worth a fresh chance rather than staying stuck at their old ceiling.
+  await resetPreBrevoMailFailures().catch((err) => console.error('[migrate] resetPreBrevoMailFailures failed:', err.message));
   const app = createApp();
   app.listen(config.port, () => console.log(`[nedulib] listening on port ${config.port} (${config.env})`));
 
