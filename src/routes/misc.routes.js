@@ -168,12 +168,12 @@ router.get('/stats', requireAuth, requireStaff, async (req, res, next) => {
 });
 
 /** Mail delivery diagnostics (main-admin only — email delivery is a whole-system concern, not
- *  per-home, same reasoning as Audit Logs/Library Policies being admin-only). Gmail SMTP has no
- *  delivery dashboard of its own, so this surfaces MailLog (see that model) directly, including the
- *  real SMTP error text for each failed attempt (see mailer.js's `describeMailError`) — the admin can
- *  read the actual reason a send failed here instead of needing Render's server console. Previously
- *  this was a generic warning card on the main dashboard; moved to its own page since a count alone
- *  wasn't actionable, and the dashboard isn't the place for a growing wall of SMTP error text. */
+ *  per-home, same reasoning as Audit Logs/Library Policies being admin-only). Brevo has no delivery
+ *  dashboard surfaced inside NeduLib itself, so this exposes MailLog (see that model) directly,
+ *  including the real error text for each failed attempt (see mailer.js's `describeMailError`) — the
+ *  admin can read the actual reason a send failed here instead of needing Render's server console.
+ *  Previously this was a generic warning card on the main dashboard; moved to its own page since a
+ *  count alone wasn't actionable, and the dashboard isn't the place for a growing wall of error text. */
 router.get('/mail-log', requireAuth, requireAdmin, async (_req, res, next) => {
   try {
     const since24h = new Date(Date.now() - 24 * 60 * 60 * 1000);
