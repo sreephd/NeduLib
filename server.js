@@ -26,6 +26,7 @@ const miscRoutes = require('./src/routes/misc.routes');
 const internalRoutes = require('./src/routes/internal.routes');
 const lookupRoutes = require('./src/routes/lookup.routes');
 const reservationsRoutes = require('./src/routes/reservations.routes');
+const recommendationsRoutes = require('./src/routes/recommendations.routes');
 const { expireStaleHolds } = require('./src/services/reservationsService');
 
 function createApp() {
@@ -52,6 +53,7 @@ function createApp() {
   app.use('/api/copies', copiesRoutes);
   app.use('/api/loans', loansRoutes);
   app.use('/api/reservations', reservationsRoutes);
+  app.use('/api/recommendations', recommendationsRoutes);
   app.use('/api/fines', finesRouter);
   app.use('/api/payments', paymentsRouter);
   app.use('/api/reports', reportsRoutes);
