@@ -1,42 +1,62 @@
 'use strict';
-const nodemailer = require('nodemailer');
 const config = require('../config');
 const MailLog = require('../models/MailLog');
 
 /* =======================================================================================
    Notification provider adapter. The rest of the app calls Notify.email(...)/Notify.sms(...)
-   and never touches nodemailer directly — swapping Gmail SMTP for SendGrid/Mailgun/Twilio/
-   MSG91 later means rewriting only this file. See SETUP.md for how to configure SMTP.
+   and never touches the Brevo API directly — swapping Brevo for SendGrid/Mailgun/Twilio/MSG91
+   later means rewriting only this file. See SETUP.md for how to configure Brevo.
+
+   This used to be Gmail SMTP via nodemailer. It was replaced because Render's free web-service
+   tier blocks ALL outbound SMTP traffic on ports 25, 465, and 587 (confirmed against Render's own
+   changelog; in effect since September 2025) — every single send attempt failed with a plain
+   connection timeout, which is exactly what the admin Mail Log (System → Mail Log) showed: 9
+   failures, every one "Connection timeout", 0 ever sent. That also means every earlier mail-
+   reliability fix (connection pooling, timeouts, the mailFrom/From-address fix) was never actually
+   wrong — the connection never left the box for any of them to matter. Brevo's transactional email
+   API is plain HTTPS (port 443), which Render's free tier does not block, so this needs no Render
+   plan upgrade. See SETUP.md for how to sign up, verify a sender address, and get an API key.
    ======================================================================================= */
 
-let _transporter = null;
-function transporter() {
-  if (_transporter) return _transporter;
-  if (!config.smtp.user || !config.smtp.pass) {
-    console.warn('[mailer] SMTP_USER/SMTP_PASS not set — emails will be logged to the console instead of sent. See SETUP.md.');
-    return null;
+const BREVO_ENDPOINT = 'https://api.brevo.com/v3/smtp/email';
+
+function brevoConfigured() {
+  return !!(config.brevo.apiKey && config.brevo.senderEmail);
+}
+
+/** Posts one email through Brevo's transactional email API (https://developers.brevo.com/reference/
+ *  sendtransacemail). Throws on any network failure, timeout, or non-2xx response, with enough
+ *  detail attached (read by describeMailError below) that the admin Mail Log can show a real,
+ *  specific reason — e.g. a bad API key or an unverified sender — instead of a generic "failed". */
+async function brevoSend({ to, subject, html }) {
+  if (!brevoConfigured()) throw new Error('Brevo is not configured (BREVO_API_KEY/BREVO_SENDER_EMAIL unset)');
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 12_000);
+  let res;
+  try {
+    res = await fetch(BREVO_ENDPOINT, {
+      method: 'POST',
+      headers: { 'api-key': config.brevo.apiKey, 'content-type': 'application/json', accept: 'application/json' },
+      body: JSON.stringify({
+        sender: { name: config.brevo.senderName, email: config.brevo.senderEmail },
+        to: [{ email: to }],
+        subject,
+        htmlContent: html,
+      }),
+      signal: ctrl.signal,
+    });
+  } finally {
+    clearTimeout(timer);
   }
-  _transporter = nodemailer.createTransport({
-    host: config.smtp.host,
-    port: config.smtp.port,
-    secure: config.smtp.secure,
-    auth: { user: config.smtp.user, pass: config.smtp.pass },
-    // Without `pool`, nodemailer opens (and TLS-handshakes) a brand-new connection to Gmail for
-    // every single email, which is most of why sending can feel slow, especially when several
-    // emails go out together (e.g. one per admin in ADMIN_NOTIFY_EMAILS). Pooling reuses a small
-    // set of connections instead. The timeouts below are an equally important fix on their own:
-    // nodemailer's un-set default `socketTimeout` is 10 minutes, so if Gmail or the network stalls
-    // (which happens occasionally from Render's shared IP ranges), a send would otherwise hang
-    // for up to 10 minutes before the `catch` below ever logs the failure — that stall is very
-    // likely what "mail service is taking too much time" is actually seeing. With these set, a
-    // genuinely stuck connection fails within ~15s and is logged immediately instead.
-    pool: true,
-    maxConnections: 3,
-    connectionTimeout: 10_000,
-    greetingTimeout: 10_000,
-    socketTimeout: 15_000,
-  });
-  return _transporter;
+  let body = null;
+  try { body = await res.json(); } catch (e) { /* a non-JSON body (e.g. an HTML error page) is fine to ignore */ }
+  if (!res.ok) {
+    const err = new Error((body && (body.message || body.code)) || `Brevo API returned HTTP ${res.status}`);
+    err.httpStatus = res.status;
+    err.brevoCode = body && body.code;
+    throw err;
+  }
+  return body || {};
 }
 
 function wrapHtml(title, bodyHtml) {
@@ -58,17 +78,16 @@ function wrapHtml(title, bodyHtml) {
  *  not) exactly as before, it just won't have a retry record for this one attempt. */
 async function sendMail({ to, subject, title, bodyHtml }) {
   const html = wrapHtml(title || subject, bodyHtml);
-  const t = transporter();
-  if (!t) {
+  if (!brevoConfigured()) {
     console.log(`[mailer:DEV] would send to=${to} subject="${subject}"\n${bodyHtml.replace(/<[^>]+>/g, ' ')}`);
     return { delivered: false, dev: true };
   }
   try {
-    const info = await t.sendMail({ from: config.mailFrom, to, subject, html });
+    const info = await brevoSend({ to, subject, html });
     MailLog.create({ to, subject, html, status: 'sent', attempts: 1, sentAt: new Date() }).catch(() => {});
     return { delivered: true, messageId: info.messageId };
   } catch (err) {
-    // Full error object (not just .message) to the console — a Gmail auth failure, a DNS problem,
+    // Full error object (not just .message) to the console — a bad API key, an unverified sender,
     // and a timeout all look identical from .message alone, and distinguishing them is the whole
     // point of being able to diagnose "why is mail slow/failing" from Render's logs.
     console.error('[mailer] send failed:', err);
@@ -77,17 +96,15 @@ async function sendMail({ to, subject, title, bodyHtml }) {
   }
 }
 
-/** nodemailer's `.message` alone often reads as a generic "Invalid login" or "Connection timeout"
- *  with no way to tell a wrong password apart from Gmail rejecting the From address apart from a
- *  stalled network — but SMTP errors carry a numeric `responseCode` and the server's own response
- *  text in `.response`, which pin down the real cause. Surfacing those in the admin-visible Mail Log
- *  (see misc.routes.js `GET /mail-log`) is what actually lets an admin diagnose a failure themselves
- *  without needing Render's server console. */
+/** Brevo errors carry an HTTP status plus a `{code, message}` JSON body — e.g. 401 for a bad/
+ *  revoked API key, 400 "invalid_parameter"/"unauthorized sender" for a sender address that was
+ *  never verified in the Brevo dashboard. Those are pinned down here so the admin-visible Mail Log
+ *  (see misc.routes.js `GET /mail-log`) shows something actionable rather than a generic "failed". */
 function describeMailError(err) {
+  if (err && err.name === 'AbortError') return 'Request to Brevo timed out after 12s';
   const parts = [String((err && err.message) || err)];
-  if (err && err.responseCode) parts.push(`(SMTP ${err.responseCode})`);
-  if (err && err.response && err.response !== err.message) parts.push(`— ${err.response}`);
-  if (err && err.code && err.code !== 'EENVELOPE') parts.push(`[${err.code}]`);
+  if (err && err.httpStatus) parts.push(`(HTTP ${err.httpStatus})`);
+  if (err && err.brevoCode) parts.push(`[${err.brevoCode}]`);
   return parts.join(' ').slice(0, 500);
 }
 
@@ -96,16 +113,15 @@ const MAX_MAIL_ATTEMPTS = 6;
 /** Re-attempts every not-yet-sent MailLog row that hasn't already hit the attempt ceiling. Safe to
  *  call as often as you like — a row already `status:'sent'` is never touched again, and each retry
  *  updates the same row rather than creating a new one. Wired into server.js to run automatically
- *  every few minutes, so a mail that failed because of a transient SMTP/network hiccup gets delivered
- *  on its own without anyone needing to notice or do anything. */
+ *  every few minutes, so a mail that failed because of a transient network hiccup gets delivered on
+ *  its own without anyone needing to notice or do anything. */
 async function retryFailedMail() {
-  const t = transporter();
-  if (!t) return { attempted: 0, sent: 0 }; // no SMTP configured — nothing to retry yet
+  if (!brevoConfigured()) return { attempted: 0, sent: 0 }; // no Brevo API key configured yet — nothing to retry
   const rows = await MailLog.find({ status: 'failed', attempts: { $lt: MAX_MAIL_ATTEMPTS } }).limit(50);
   let sent = 0;
   for (const row of rows) {
     try {
-      const info = await t.sendMail({ from: config.mailFrom, to: row.to, subject: row.subject, html: row.html });
+      await brevoSend({ to: row.to, subject: row.subject, html: row.html });
       row.status = 'sent';
       row.sentAt = new Date();
       row.attempts += 1;
