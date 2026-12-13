@@ -54,8 +54,30 @@ async function hardDeleteSoftDeletedUsers() {
   return result;
 }
 
+/** One-time cleanup for the Gmail-SMTP → Brevo email-provider swap (see mailer.js's header comment
+ *  for the full story: Render's free tier blocks outbound SMTP entirely, so every pre-swap MailLog
+ *  failure is a "Connection timeout" that has nothing to do with the recipient or content being
+ *  bad — it never got a real chance to send. Those rows maxed out their 6-attempt retry ceiling and
+ *  would otherwise sit stuck forever, even once Brevo starts working. This gives them one fresh
+ *  attempt cycle under the new provider by resetting their attempt count, scoped to rows created
+ *  before this migration shipped (2026-12-13) so it can never affect a genuinely-exhausted Brevo-era
+ *  failure — those still stop at 6 attempts as designed. Safe to run on every boot: once no row
+ *  predates the cutoff, `updateMany` matches nothing and this is a permanent no-op. */
+async function resetPreBrevoMailFailures() {
+  const MailLog = require('./models/MailLog');
+  const cutoff = new Date('2026-12-13T00:00:00Z');
+  const result = await MailLog.updateMany(
+    { status: 'failed', attempts: { $gte: 6 }, createdAt: { $lt: cutoff } },
+    { $set: { attempts: 0 }, $unset: { lastError: '' } },
+  );
+  if (result.modifiedCount) {
+    console.log(`[migrate] reset ${result.modifiedCount} pre-Brevo mail failure(s) for a fresh retry — see src/db.js for why this was needed.`);
+  }
+  return result;
+}
+
 async function disconnectDb() {
   await mongoose.disconnect();
 }
 
-module.exports = { connectDb, disconnectDb, fixLibraryUserNumberNulls, hardDeleteSoftDeletedUsers, mongoose };
+module.exports = { connectDb, disconnectDb, fixLibraryUserNumberNulls, hardDeleteSoftDeletedUsers, resetPreBrevoMailFailures, mongoose };
